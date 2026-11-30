@@ -2,6 +2,7 @@
  * Identity resolution for Database AI Assistant history partitioning.
  *
  * Derives a stable, unique partition key for each session that can own history:
+ * - Application JWT: opaque hash of the current application access token
  * - Social login (Google/Microsoft): FNV-1a hash of provider|normalized-email
  * - Demo mode: fixed string 'demo'
  * - Guest session: fixed string 'guest'
@@ -11,6 +12,9 @@
  */
 
 import {
+  APPLICATION_AUTH_STORAGE_KEY,
+  currentSessionOwner,
+  getApplicationAuthSession,
   isDemoAuthenticated,
   getSocialSession,
   isGuestSession,
@@ -65,16 +69,19 @@ function fnv1a32(input: string): string {
  * chat history is the one — and never leaks into a non-AI surface.
  *
  * Precedence:
- * 1. Social session (Google/Microsoft) → `social-<fnv1a(provider|email)>`
- * 2. Demo mode → `demo`
- * 3. Guest session → `guest`
- * 4. None of the above → `null`
+ * 1. Application JWT → `application:<fnv1a(token)>`
+ * 2. Social session (Google/Microsoft) → `social-<fnv1a(provider|email)>`
+ * 3. Demo mode → `demo`
+ * 4. Guest session → `guest`
+ * 5. None of the above → `null`
  *
  * (research.md R2; guest branch added per FR-030/FR-043 revision)
  *
  * @returns Identity key, or null when nobody is signed in and no guest marker exists.
  */
 export function resolveHistoryIdentity(): string | null {
+  if (getApplicationAuthSession()) return currentSessionOwner();
+
   // 1. Check for social login
   const socialSession = getSocialSession();
   if (socialSession && socialSession.provider && socialSession.email) {
@@ -111,6 +118,7 @@ function readIdentitySignature(): string {
   try {
     return [
       window.localStorage.getItem(SOCIAL_AUTH_STORAGE_KEY) ?? '',
+      window.localStorage.getItem(APPLICATION_AUTH_STORAGE_KEY) ?? '',
       window.localStorage.getItem(DEMO_AUTH_STORAGE_KEY) ?? '',
       window.localStorage.getItem(GUEST_AUTH_STORAGE_KEY) ?? '',
     ].join('|');

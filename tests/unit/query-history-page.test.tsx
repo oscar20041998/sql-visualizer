@@ -1,145 +1,194 @@
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import QueryHistoryPage from '@/app/query-history/page';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+
+import QueryHistoryPanel from '@/components/ui/QueryHistoryPanel';
 import { getT } from '@/lib/i18n';
-import { DEFAULT_SETTINGS, useAppStore } from '@/lib/store';
 import type { QueryHistoryEntry } from '@/lib/queryHistory';
+import { useAppStore } from '@/lib/store';
+import { resetTestStorage, signInAsDemoUser } from '../utils/test-setup';
 
-const push = vi.fn();
-const fetchHistory = vi.fn();
-const removeEntry = vi.fn();
-const clearHistory = vi.fn();
-const embedText = vi.fn();
+const mocks = vi.hoisted(() => ({
+  fetch: vi.fn(),
+  remove: vi.fn(),
+  clear: vi.fn(),
+  push: vi.fn(),
+  toastError: vi.fn(),
+}));
 
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: mocks.push, replace: vi.fn(), prefetch: vi.fn() }),
+}));
+
+vi.mock('sonner', () => ({
+  toast: { success: vi.fn(), error: mocks.toastError },
+}));
+
 vi.mock('@/lib/queryHistoryClient', () => ({
-  fetchQueryHistory: () => fetchHistory(),
-  removeQueryHistoryEntry: (id: string) => removeEntry(id),
-  clearQueryHistory: () => clearHistory(),
-}));
-vi.mock('@/lib/ai/embeddingService', () => ({
-  tryEmbedText: (...args: unknown[]) => embedText(...args),
-  cosineSimilarity: (a: number[], b: number[]) => a[0] * b[0],
+  DEFAULT_QUERY_HISTORY_PAGE_SIZE: 50,
+  fetchQueryHistory: mocks.fetch,
+  removeQueryHistoryEntry: mocks.remove,
+  clearQueryHistory: mocks.clear,
 }));
 
-const t = getT('en');
-const entries: QueryHistoryEntry[] = Array.from({ length: 41 }, (_, index) => ({
-  id: `entry-${index}`,
-  sql: `SELECT ${index} AS value`,
-  dialect: index === 40 ? 'postgresql' : 'mysql',
-  createdAt: 1700000000000 - index,
-  tableCount: 1,
-  joinCount: 0,
-}));
-
-beforeEach(() => {
-  vi.clearAllMocks();
-  fetchHistory.mockResolvedValue(entries);
-  removeEntry.mockResolvedValue(undefined);
-  clearHistory.mockResolvedValue(undefined);
-  embedText.mockResolvedValue(null);
-  useAppStore.setState({
-    settings: { ...DEFAULT_SETTINGS, locale: 'en' },
-    rawSql: '',
+const entries = Array.from(
+  { length: 50 },
+  (_, index): QueryHistoryEntry => ({
+    id: `query-${index + 1}`,
+    sql: `SELECT * FROM orders_${index + 1};`,
     dialect: 'mysql',
-    inputMode: 'mybatis',
-    pendingEditorJump: { sql: 'old', line: 1 },
-    navigationTarget: null,
+    tableCount: 1,
+    joinCount: 0,
+    complexityLevel: 'LOW',
+    createdAt: Date.UTC(2025, 0, index + 1),
+  })
+);
+
+function response(
+  items: QueryHistoryEntry[] = entries,
+  page = 1,
+  totalPages = 3,
+  totalItems = 101
+) {
+  return { items, page, size: 50, totalItems, totalPages };
+}
+
+async function renderPanel() {
+  const { settings } = useAppStore.getState();
+  useAppStore.setState({ settings: { ...settings, locale: 'en' } });
+  render(<QueryHistoryPanel />);
+  await screen.findByRole('heading', { name: getT('en').queryHistoryTitle });
+  return getT('en');
+}
+
+beforeEach(async () => {
+  vi.clearAllMocks();
+  resetTestStorage();
+  await signInAsDemoUser();
+  mocks.fetch.mockResolvedValue(response());
+  mocks.remove.mockResolvedValue(undefined);
+  mocks.clear.mockResolvedValue(undefined);
+});
+
+describe('Query History backend pagination', () => {
+  it('loads the first page and requests the next page within backend totals', async () => {
+    const t = await renderPanel();
+    expect(await screen.findByText('SELECT * FROM orders_1;')).toBeInTheDocument();
+    expect(mocks.fetch).toHaveBeenCalledWith(1, 50, '', expect.any(AbortSignal));
+    expect(screen.getByText('Page 1 of 3')).toBeInTheDocument();
+
+    mocks.fetch.mockResolvedValue(response(entries.slice(0, 1), 2));
+    fireEvent.click(screen.getByRole('button', { name: t.nextPage }));
+
+    await screen.findByText('SELECT * FROM orders_1;');
+    await waitFor(() =>
+      expect(mocks.fetch).toHaveBeenLastCalledWith(2, 50, '', expect.any(AbortSignal))
+    );
+    expect(screen.getByText('Page 2 of 3')).toBeInTheDocument();
+  });
+
+  it('forwards a submitted filter without claiming exact search semantics', async () => {
+    const t = await renderPanel();
+    await screen.findByText('SELECT * FROM orders_1;');
+    mocks.fetch.mockResolvedValue(response([entries[1]], 1, 1, 1));
+
+    fireEvent.change(screen.getByRole('searchbox', { name: t.queryHistorySearchButton }), {
+      target: { value: 'orders' },
+    });
+    fireEvent.click(screen.getAllByRole('button', { name: t.queryHistorySearchButton })[0]);
+
+    expect(await screen.findByText('SELECT * FROM orders_2;')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(mocks.fetch).toHaveBeenLastCalledWith(1, 50, 'orders', expect.any(AbortSignal))
+    );
+    expect(screen.getByText(t.queryHistorySearchNote)).toBeInTheDocument();
   });
 });
 
-describe('Query history page', () => {
-  it('paginates 20 entries, filters across pages and resets the page on search', async () => {
-    render(<QueryHistoryPage />);
-    await screen.findByText('SELECT 0 AS value');
-    expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(21);
-    expect(screen.queryByText('SELECT 20 AS value')).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: t.nextPage }));
-    expect(screen.getByText('SELECT 20 AS value')).toBeInTheDocument();
-    expect(screen.getByText('Page 2 of 3')).toBeInTheDocument();
-
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'SELECT 40' } });
-    expect(screen.getByText('SELECT 40 AS value')).toBeInTheDocument();
-    expect(screen.getByText('Page 1 of 1')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: t.queryHistoryClearSearch }));
-    expect(screen.getByText('SELECT 0 AS value')).toBeInTheDocument();
-  });
-
-  it('loads the selected SQL and dialect and returns to Query Input', async () => {
-    render(<QueryHistoryPage />);
-    await screen.findByText('SELECT 0 AS value');
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'SELECT 40' } });
-    fireEvent.click(screen.getByRole('button', { name: t.queryHistoryLoadButton }));
-
-    expect(useAppStore.getState()).toMatchObject({
-      rawSql: 'SELECT 40 AS value',
-      dialect: 'postgresql',
-      inputMode: 'sql',
-      pendingEditorJump: null,
-      navigationTarget: '/query-input',
-    });
-    expect(push).toHaveBeenCalledWith('/query-input');
-  });
-
-  it('clamps the page after deleting the last entry and requires confirmation to clear', async () => {
-    render(<QueryHistoryPage />);
-    await screen.findByText('SELECT 0 AS value');
-    fireEvent.click(screen.getByRole('button', { name: t.nextPage }));
-    fireEvent.click(screen.getByRole('button', { name: t.nextPage }));
-    fireEvent.click(
-      screen.getByRole('button', { name: `${t.queryHistoryDeleteButton}: SELECT 40 AS value` })
-    );
-    await waitFor(() => expect(screen.getByText('Page 2 of 2')).toBeInTheDocument());
-    expect(removeEntry).toHaveBeenCalledWith('entry-40');
-
-    fireEvent.click(screen.getByRole('button', { name: t.queryHistoryClearAllButton }));
-    expect(clearHistory).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: t.queryHistoryConfirmYes }));
-    expect(await screen.findByText(t.queryHistoryEmptyTitle)).toBeInTheDocument();
-    expect(clearHistory).toHaveBeenCalledOnce();
-  });
-
-  it('falls back to text matches when semantic search is unavailable', async () => {
-    render(<QueryHistoryPage />);
-    await screen.findByText('SELECT 0 AS value');
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'SELECT 40' } });
-    fireEvent.click(screen.getByRole('button', { name: t.queryHistorySearchButton }));
-    expect(await screen.findByText(t.queryHistorySemanticUnavailable)).toBeInTheDocument();
-    expect(screen.getByText('SELECT 40 AS value')).toBeInTheDocument();
-  });
-
-  it('ranks saved entries when semantic search succeeds', async () => {
-    fetchHistory.mockResolvedValue([
-      { ...entries[0], embedding: [0.2] },
-      { ...entries[1], embedding: [1] },
-    ]);
-    embedText.mockResolvedValue({ vector: [1], model: 'test' });
-    render(<QueryHistoryPage />);
-    await screen.findByText('SELECT 0 AS value');
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'meaning' } });
-    fireEvent.click(screen.getByRole('button', { name: t.queryHistorySearchButton }));
-    await screen.findByText('100% match');
-    const rows = within(screen.getByRole('table')).getAllByRole('row');
-    expect(rows[1]).toHaveTextContent('SELECT 1 AS value');
-    expect(rows[2]).toHaveTextContent('SELECT 0 AS value');
-  });
-
-  it('ignores a semantic result when the search text changes before it finishes', async () => {
-    let resolveSearch: (result: { vector: number[]; model: string }) => void = () => {};
-    embedText.mockReturnValue(
-      new Promise((resolve) => {
-        resolveSearch = resolve;
+describe('Query History states and actions', () => {
+  it('shows loading and empty states', async () => {
+    let resolve: (value: ReturnType<typeof response>) => void = () => {};
+    mocks.fetch.mockReturnValue(
+      new Promise((complete) => {
+        resolve = complete;
       })
     );
-    render(<QueryHistoryPage />);
-    await screen.findByText('SELECT 0 AS value');
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'old' } });
-    fireEvent.click(screen.getByRole('button', { name: t.queryHistorySearchButton }));
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'SELECT 40' } });
-    await act(async () => resolveSearch({ vector: [1], model: 'test' }));
-    expect(screen.getByText('SELECT 40 AS value')).toBeInTheDocument();
-    expect(screen.queryByText('SELECT 0 AS value')).not.toBeInTheDocument();
+    const t = await renderPanel();
+    expect(screen.getByRole('status')).toHaveTextContent(t.queryHistoryLoading);
+
+    resolve(response([], 1, 0, 0));
+    expect(await screen.findByText(t.queryHistoryEmptyTitle)).toBeInTheDocument();
+  });
+
+  it('shows a load error and offers retry', async () => {
+    const t = await renderPanel();
+    mocks.fetch.mockRejectedValueOnce(new Error('offline'));
+    await screen.findByText('SELECT * FROM orders_1;');
+    fireEvent.click(screen.getByRole('button', { name: t.nextPage }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(t.queryHistoryLoadError);
+    mocks.fetch.mockResolvedValue(response());
+    fireEvent.click(screen.getAllByRole('button', { name: t.queryHistorySearchButton })[0]);
+    expect(await screen.findByText('SELECT * FROM orders_1;')).toBeInTheDocument();
+  });
+
+  it('loads a history item into the existing analysis route', async () => {
+    const t = await renderPanel();
+    await screen.findByText('SELECT * FROM orders_1;');
+    fireEvent.click(screen.getAllByRole('button', { name: t.queryHistoryLoadButton })[0]);
+
+    expect(mocks.push).toHaveBeenCalledWith('/query-input');
+    expect(useAppStore.getState().rawSql).toBe(entries[0].sql);
+  });
+
+  it('confirms and deletes one item, then reloads the current page', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const t = await renderPanel();
+    await screen.findByText('SELECT * FROM orders_1;');
+
+    fireEvent.click(
+      screen.getByRole('button', { name: `${t.queryHistoryDeleteButton}: ${entries[0].sql}` })
+    );
+
+    await waitFor(() => expect(mocks.remove).toHaveBeenCalledWith(entries[0].id));
+    await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(2));
+    expect(confirm).toHaveBeenCalledWith(t.queryHistoryConfirmDelete);
+    confirm.mockRestore();
+  });
+
+  it('preserves displayed items when deleting fails', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    mocks.remove.mockRejectedValue(new Error('offline'));
+    const t = await renderPanel();
+    await screen.findByText('SELECT * FROM orders_1;');
+
+    fireEvent.click(
+      screen.getByRole('button', { name: `${t.queryHistoryDeleteButton}: ${entries[0].sql}` })
+    );
+
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith(t.queryHistoryDeleteError));
+    expect(screen.getByText('SELECT * FROM orders_1;')).toBeInTheDocument();
+    vi.restoreAllMocks();
+  });
+
+  it('clears all entries after confirmation', async () => {
+    const t = await renderPanel();
+    await screen.findByText('SELECT * FROM orders_1;');
+    fireEvent.click(screen.getByRole('button', { name: t.queryHistoryClearAllButton }));
+    fireEvent.click(screen.getByRole('button', { name: t.queryHistoryConfirmYes }));
+
+    await waitFor(() => expect(mocks.clear).toHaveBeenCalledOnce());
+    expect(screen.getByText(t.queryHistoryEmptyTitle)).toBeInTheDocument();
+  });
+
+  it('preserves displayed items when clearing fails', async () => {
+    const t = await renderPanel();
+    await screen.findByText('SELECT * FROM orders_1;');
+    mocks.clear.mockRejectedValue(new Error('offline'));
+
+    fireEvent.click(screen.getByRole('button', { name: t.queryHistoryClearAllButton }));
+    fireEvent.click(screen.getByRole('button', { name: t.queryHistoryConfirmYes }));
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith(t.queryHistoryClearError));
+    expect(screen.getByText('SELECT * FROM orders_1;')).toBeInTheDocument();
   });
 });

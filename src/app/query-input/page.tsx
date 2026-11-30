@@ -19,8 +19,7 @@ import type { FormatError } from '@/lib/sql/formatError';
 import { resolveErrorRegion, type ErrorRegion } from '@/lib/sql/formatErrorRegion';
 import { applyFormatFix } from '@/lib/sql/formatFixScope';
 import { requestFormatExplanation, type FormatExplanation } from '@/lib/ai/formatErrorAi';
-import { saveQueryHistoryEntry, updateQueryHistoryEmbedding } from '@/lib/queryHistoryClient';
-import { tryEmbedText } from '@/lib/ai/embeddingService';
+import { saveQueryHistoryEntry } from '@/lib/queryHistoryClient';
 import {
   analyzeSql,
   extractMyBatisParams,
@@ -53,7 +52,10 @@ import { BottomAnalytics } from './components/BottomAnalytics';
 import { EmptyStateTips } from './components/EmptyStateTips';
 import { QueryInputPanel } from './components/QueryInputPanel';
 import { CodeGeneratorPanel } from './components/CodeGeneratorPanel';
-import { ObjectIntelligencePanel, type ObjectIntelligenceHandle } from './components/ObjectIntelligencePanel';
+import {
+  ObjectIntelligencePanel,
+  type ObjectIntelligenceHandle,
+} from './components/ObjectIntelligencePanel';
 import styles from './SmartEditorWorkbench.module.css';
 
 // Sample queries
@@ -174,19 +176,30 @@ export default function QueryInputContent() {
   const owner = currentSessionOwner();
   const sqlDraft = unifiedSqlOwner === owner ? unifiedSql : '';
   const previousObjectDraft = objectSqlOwner === owner ? objectSql : '';
-  const needsDraftChoice = !unifiedSqlOwner && !!rawSql && !!previousObjectDraft && rawSql !== previousObjectDraft;
+  const needsDraftChoice =
+    !unifiedSqlOwner && !!rawSql && !!previousObjectDraft && rawSql !== previousObjectDraft;
   const sqlEditorRef = useRef<HTMLTextAreaElement>(null);
   const objectPanelRef = useRef<ObjectIntelligenceHandle>(null);
   const [showObjectResult, setShowObjectResult] = useState(false);
   const [objectBusy, setObjectBusy] = useState(false);
   const [classifying, setClassifying] = useState(false);
-  const [statementChoice, setStatementChoice] = useState<Awaited<ReturnType<typeof classifyStatements>> | null>(null);
+  const [statementChoice, setStatementChoice] = useState<Awaited<
+    ReturnType<typeof classifyStatements>
+  > | null>(null);
   const classificationRevision = useRef(0);
 
   useEffect(() => {
     if (!isAuthorized || unifiedSqlOwner || needsDraftChoice) return;
     setUnifiedSql(rawSql || previousObjectDraft, owner);
-  }, [isAuthorized, unifiedSqlOwner, needsDraftChoice, rawSql, previousObjectDraft, owner, setUnifiedSql]);
+  }, [
+    isAuthorized,
+    unifiedSqlOwner,
+    needsDraftChoice,
+    rawSql,
+    previousObjectDraft,
+    owner,
+    setUnifiedSql,
+  ]);
 
   useEffect(() => {
     if (inputMode === 'database-object') setInputMode('sql');
@@ -199,7 +212,12 @@ export default function QueryInputContent() {
     setShowObjectResult(false);
   }, [dialect, sqlDraft, owner]);
 
-  useEffect(() => () => { classificationRevision.current += 1; }, []);
+  useEffect(
+    () => () => {
+      classificationRevision.current += 1;
+    },
+    []
+  );
   const [detectedParams, setDetectedParams] = useState<string[]>([]);
   const [conditionalParams, setConditionalParams] = useState<Record<string, string>>({});
   // Display-only metadata for the XML that currently backs the MyBatis input; the parsed
@@ -273,109 +291,109 @@ export default function QueryInputContent() {
     setImportedFileName(null);
   }, [setMyBatisXml, setMyBatisParams, setResolvedSql]);
 
-  const handleAnalyze = useCallback(async (selectedSql?: string) => {
-    const sqlToAnalyze =
-      selectedSql !== undefined
-        ? selectedSql
-        : inputMode === 'smart-editor'
-        ? smartEditorSqlRef.current
-        : inputMode === 'sql'
-          ? sqlDraft
-          : resolvedSql;
-    if (!sqlToAnalyze.trim()) {
-      toast.error(t.emptyQueryError);
-      return;
-    }
-
-    // Catches copy-paste artifacts (whole query wrapped in quotes, curly quotes, invisible
-    // characters) that the regex-based analyzer below would otherwise silently "succeed" on.
-    const formatCheck = validateSqlFormat(sqlToAnalyze);
-    if (!formatCheck.valid && formatCheck.issue) {
-      const reasonText =
-        (t as Record<string, string>)[formatCheck.issue.reasonKey] || formatCheck.issue.reason;
-      toast.warning(
-        (t.sqlFormatIssueWarning || '')
-          .replace('{reason}', reasonText)
-          .replace('{sample}', formatCheck.issue.sample),
-        { duration: 6000 }
-      );
-      return;
-    }
-
-    const dialectCheck = await validateSqlDialect(sqlToAnalyze, dialect);
-    if (!dialectCheck.valid) {
-      const mismatch = dialectCheck.mismatches[0];
-      const reasonText = mismatch.reasonKey
-        ? (t as Record<string, string>)[mismatch.reasonKey] || mismatch.reason
-        : mismatch.reason;
-      toast.error(
-        (t.dialectMismatchError || '')
-          .replace('{detected}', mismatch.detectedLabel)
-          .replace('{reason}', reasonText)
-          .replace('{selected}', DIALECT_LABELS[dialect]),
-        { duration: 6000 }
-      );
-      return;
-    }
-
-    const runId = ++analysisRunRef.current;
-    const runAnalyze = async (): Promise<void> => {
-      setAnalysisError(null);
-      setIsAnalyzing(true);
-      const result = await analyzeSql(sqlToAnalyze, dialect, settings.locale);
-      if (runId !== analysisRunRef.current) return;
-      setAnalysisResult(result);
-      if (inputMode === 'sql') setRawSql(sqlToAnalyze);
-      toast.success(
-        t.analysisCompleteMessage
-          ?.replace('{tables}', result.tables.length.toString())
-          ?.replace('{joins}', result.joins.length.toString()) || 'Analysis complete'
-      );
-
-      // Save to history for later semantic search; both the save and the background embedding
-      // are fire-and-forget so a slow/unreachable history server never blocks the redirect below.
-      void saveQueryHistoryEntry({
-        sql: sqlToAnalyze,
-        dialect,
-        tableCount: result.tables.length,
-        joinCount: result.joins.length,
-        complexityLevel: result.complexity?.level,
-      }).then((saved) => {
-        if (!saved) return;
-        void tryEmbedText(sqlToAnalyze, settings.aiConfig).then((embedded) => {
-          if (embedded) void updateQueryHistoryEmbedding(saved.id, embedded.vector, embedded.model);
-        });
-      });
-
-      beginNavigation('/sql-metrics-dashboard');
-      router.push('/sql-metrics-dashboard');
-    };
-
-    await runAnalyze().catch((error: unknown) => {
-      if (runId === analysisRunRef.current) {
-        const message = error instanceof Error ? error.message : String(error);
-        // Publish the failure to the store so the dashboard can render its error
-        // state and offer a retry (specs/010-sql-intelligence-dashboard FR-016).
-        setAnalysisError(message || t.parseErrorMessage || 'Parse error');
-        toast.error(t.parseErrorMessage || 'Parse error');
+  const handleAnalyze = useCallback(
+    async (selectedSql?: string) => {
+      const sqlToAnalyze =
+        selectedSql !== undefined
+          ? selectedSql
+          : inputMode === 'smart-editor'
+            ? smartEditorSqlRef.current
+            : inputMode === 'sql'
+              ? sqlDraft
+              : resolvedSql;
+      if (!sqlToAnalyze.trim()) {
+        toast.error(t.emptyQueryError);
+        return;
       }
-    });
-    if (runId === analysisRunRef.current) setIsAnalyzing(false);
-  }, [
-    inputMode,
-    sqlDraft,
-    resolvedSql,
-    dialect,
-    settings.locale,
-    settings.aiConfig,
-    router,
-    t,
-    setIsAnalyzing,
-    setAnalysisResult,
-    setRawSql,
-    setAnalysisError,
-    beginNavigation,
-  ]);
+
+      // Catches copy-paste artifacts (whole query wrapped in quotes, curly quotes, invisible
+      // characters) that the regex-based analyzer below would otherwise silently "succeed" on.
+      const formatCheck = validateSqlFormat(sqlToAnalyze);
+      if (!formatCheck.valid && formatCheck.issue) {
+        const reasonText =
+          (t as Record<string, string>)[formatCheck.issue.reasonKey] || formatCheck.issue.reason;
+        toast.warning(
+          (t.sqlFormatIssueWarning || '')
+            .replace('{reason}', reasonText)
+            .replace('{sample}', formatCheck.issue.sample),
+          { duration: 6000 }
+        );
+        return;
+      }
+
+      const dialectCheck = await validateSqlDialect(sqlToAnalyze, dialect);
+      if (!dialectCheck.valid) {
+        const mismatch = dialectCheck.mismatches[0];
+        const reasonText = mismatch.reasonKey
+          ? (t as Record<string, string>)[mismatch.reasonKey] || mismatch.reason
+          : mismatch.reason;
+        toast.error(
+          (t.dialectMismatchError || '')
+            .replace('{detected}', mismatch.detectedLabel)
+            .replace('{reason}', reasonText)
+            .replace('{selected}', DIALECT_LABELS[dialect]),
+          { duration: 6000 }
+        );
+        return;
+      }
+
+      const runId = ++analysisRunRef.current;
+      const runAnalyze = async (): Promise<void> => {
+        setAnalysisError(null);
+        setIsAnalyzing(true);
+        const result = await analyzeSql(sqlToAnalyze, dialect, settings.locale);
+        if (runId !== analysisRunRef.current) return;
+        setAnalysisResult(result);
+        if (inputMode === 'sql') setRawSql(sqlToAnalyze);
+        toast.success(
+          t.analysisCompleteMessage
+            ?.replace('{tables}', result.tables.length.toString())
+            ?.replace('{joins}', result.joins.length.toString()) || 'Analysis complete'
+        );
+
+        // Saving is independent of analysis success and never blocks navigation.
+        void saveQueryHistoryEntry({
+          sql: sqlToAnalyze,
+          dialect,
+          tableCount: result.tables.length,
+          joinCount: result.joins.length,
+          complexityLevel: result.complexity?.level,
+        }).catch((error: unknown) => {
+          console.error('[QueryHistory] Failed to save analyzed query', error);
+          toast.error(t.queryHistorySaveError);
+        });
+
+        beginNavigation('/sql-metrics-dashboard');
+        router.push('/sql-metrics-dashboard');
+      };
+
+      await runAnalyze().catch((error: unknown) => {
+        if (runId === analysisRunRef.current) {
+          const message = error instanceof Error ? error.message : String(error);
+          // Publish the failure to the store so the dashboard can render its error
+          // state and offer a retry (specs/010-sql-intelligence-dashboard FR-016).
+          setAnalysisError(message || t.parseErrorMessage || 'Parse error');
+          toast.error(t.parseErrorMessage || 'Parse error');
+        }
+      });
+      if (runId === analysisRunRef.current) setIsAnalyzing(false);
+    },
+    [
+      inputMode,
+      sqlDraft,
+      resolvedSql,
+      dialect,
+      settings.locale,
+      settings.aiConfig,
+      router,
+      t,
+      setIsAnalyzing,
+      setAnalysisResult,
+      setRawSql,
+      setAnalysisError,
+      beginNavigation,
+    ]
+  );
 
   const runUnifiedAnalysis = (kind: 'query' | 'object', sql: string, offset: number) => {
     setStatementChoice(null);
@@ -422,21 +440,31 @@ export default function QueryInputContent() {
     if (!statementChoice) return null;
     if (statementChoice.status === 'parsed') {
       return (
-        <div role="group" aria-label={t.unifiedChooseStatement} className="mt-4 space-y-2 rounded-md border border-border p-3">
+        <div
+          role="group"
+          aria-label={t.unifiedChooseStatement}
+          className="mt-4 space-y-2 rounded-md border border-border p-3"
+        >
           <p className="text-sm font-medium">{t.unifiedChooseStatement}</p>
           {statementChoice.statements.map((statement, index) => (
             <button
               key={`${statement.start}-${statement.end}`}
               type="button"
-              onClick={() => runUnifiedAnalysis(
-                statement.kind === 'query' ? 'query' : 'object',
-                statement.text,
-                statement.start
-              )}
+              onClick={() =>
+                runUnifiedAnalysis(
+                  statement.kind === 'query' ? 'query' : 'object',
+                  statement.text,
+                  statement.start
+                )
+              }
               className="block w-full rounded-md border border-border px-3 py-2 text-left text-sm hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <span className="system-label">{index + 1}. {statement.kind === 'query' ? t.unifiedQueryType : t.unifiedObjectType}</span>
-              <span className="mt-1 block truncate font-mono text-xs text-muted-foreground">{statement.text}</span>
+              <span className="system-label">
+                {index + 1}. {statement.kind === 'query' ? t.unifiedQueryType : t.unifiedObjectType}
+              </span>
+              <span className="mt-1 block truncate font-mono text-xs text-muted-foreground">
+                {statement.text}
+              </span>
             </button>
           ))}
         </div>
@@ -448,14 +476,34 @@ export default function QueryInputContent() {
         toast.error(t.unifiedSelectSql);
         return;
       }
-      runUnifiedAnalysis(kind, sqlDraft.slice(editor.selectionStart, editor.selectionEnd), editor.selectionStart);
+      runUnifiedAnalysis(
+        kind,
+        sqlDraft.slice(editor.selectionStart, editor.selectionEnd),
+        editor.selectionStart
+      );
     };
     return (
-      <div role="group" aria-label={t.unifiedChooseStatement} className="mt-4 space-y-3 rounded-md border border-border p-3">
+      <div
+        role="group"
+        aria-label={t.unifiedChooseStatement}
+        className="mt-4 space-y-3 rounded-md border border-border p-3"
+      >
         <p className="text-sm text-muted-foreground">{t.unifiedAmbiguous}</p>
         <div className="flex flex-wrap gap-2">
-          <button type="button" className="rounded-md border border-border px-3 py-2 text-sm" onClick={() => analyzeSelection('query')}>{t.unifiedAnalyzeQuery}</button>
-          <button type="button" className="rounded-md border border-border px-3 py-2 text-sm" onClick={() => analyzeSelection('object')}>{t.unifiedAnalyzeObject}</button>
+          <button
+            type="button"
+            className="rounded-md border border-border px-3 py-2 text-sm"
+            onClick={() => analyzeSelection('query')}
+          >
+            {t.unifiedAnalyzeQuery}
+          </button>
+          <button
+            type="button"
+            className="rounded-md border border-border px-3 py-2 text-sm"
+            onClick={() => analyzeSelection('object')}
+          >
+            {t.unifiedAnalyzeObject}
+          </button>
         </div>
       </div>
     );
@@ -465,8 +513,7 @@ export default function QueryInputContent() {
     if (inputMode === 'sql') {
       setUnifiedSql('', owner);
       setShowObjectResult(false);
-    }
-    else {
+    } else {
       setMyBatisXml('');
       setDetectedParams([]);
       setMyBatisParams({});
@@ -955,14 +1002,27 @@ export default function QueryInputContent() {
           )}
 
           {inputMode === 'sql' && (
-            <div id="query-input-tabpanel" role="tabpanel" aria-labelledby="tab-sql" className="space-y-4">
+            <div
+              id="query-input-tabpanel"
+              role="tabpanel"
+              aria-labelledby="tab-sql"
+              className="space-y-4"
+            >
               {needsDraftChoice ? (
                 <QueryInputPanel title={t.unifiedChooseDraft}>
                   <div className="flex flex-wrap gap-3">
-                    <button type="button" className="rounded-md border border-border px-4 py-2 text-sm" onClick={() => setUnifiedSql(rawSql, owner)}>
+                    <button
+                      type="button"
+                      className="rounded-md border border-border px-4 py-2 text-sm"
+                      onClick={() => setUnifiedSql(rawSql, owner)}
+                    >
                       {t.unifiedQueryDraft}
                     </button>
-                    <button type="button" className="rounded-md border border-border px-4 py-2 text-sm" onClick={() => setUnifiedSql(previousObjectDraft, owner)}>
+                    <button
+                      type="button"
+                      className="rounded-md border border-border px-4 py-2 text-sm"
+                      onClick={() => setUnifiedSql(previousObjectDraft, owner)}
+                    >
                       {t.unifiedObjectDraft}
                     </button>
                   </div>
@@ -1087,7 +1147,6 @@ export default function QueryInputContent() {
 
                 {/* Bottom: Complexity & Linting findings */}
                 <BottomAnalytics currentSql={currentSql} />
-
               </div>
             </>
           )}

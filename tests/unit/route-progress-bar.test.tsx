@@ -1,17 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
 import RouteProgressBar from '@/components/ui/RouteProgressBar';
+import LoadingOverlay from '@/components/ui/LoadingOverlay';
+import ApiActivityOverlay from '@/components/ui/ApiActivityOverlay';
+import { trackedFetch } from '@/lib/apiActivity';
 import { DEFAULT_SETTINGS, useAppStore } from '@/lib/store';
 
 /**
- * The route-change indicator replaces a full-screen overlay that used to cover the app while a
- * navigation was in flight. Two properties are load-bearing and are covered here:
+ * The route-change indicator uses a backdrop while a navigation is in flight.
  *
  * 1. Timing. A client-side route change can settle inside one frame, so an indicator that blinks on
  *    and straight back off is worse than none. It must stay suppressed for a short window and, once
  *    shown, outlive a minimum duration.
- * 2. Non-interference. The old overlay was `fixed inset-0`, so a target it failed to clear swallowed
- *    every click. The replacement must never be able to do that.
  */
 
 const APPEAR_DELAY = 120;
@@ -23,6 +23,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
@@ -83,12 +84,64 @@ describe('RouteProgressBar', () => {
     expect(screen.getByRole('progressbar', { name: 'Đang tải trang' })).toBeInTheDocument();
   });
 
-  it('can never intercept pointer events, so a stuck indicator cannot swallow clicks', () => {
+  it('shows a backdrop for an ongoing navigation', () => {
     render(<RouteProgressBar active />);
     advance(APPEAR_DELAY);
 
     const bar = screen.getByRole('progressbar');
-    expect(bar).toHaveClass('pointer-events-none');
+    expect(bar).toHaveClass(
+      'fixed',
+      'inset-0',
+      'bg-[color:color-mix(in_srgb,var(--background)_85%,transparent)]',
+      'backdrop-blur-sm'
+    );
     expect(bar).toHaveAttribute('aria-busy', 'true');
+  });
+
+  it('shows only the highest-priority overlay while navigation, local loading and API requests overlap', async () => {
+    let finish!: (response: Response) => void;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockReturnValue(
+        new Promise<Response>((resolve) => {
+          finish = resolve;
+        })
+      )
+    );
+    const renderOverlays = (local: boolean) => (
+      <>
+        <RouteProgressBar active />
+        <LoadingOverlay visible={local} title="Analyzing" />
+        <ApiActivityOverlay />
+      </>
+    );
+    const { rerender } = render(renderOverlays(false));
+    advance(APPEAR_DELAY);
+    expect(screen.getByRole('progressbar')).toBeInTheDocument();
+
+    rerender(renderOverlays(true));
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Analyzing');
+
+    let request!: Promise<Response>;
+    act(() => {
+      request = trackedFetch('/api/test');
+    });
+    const status = screen.getByRole('status');
+    expect(status).toHaveTextContent('Waiting for API requests');
+    expect(status).toHaveClass(
+      'bg-[color:color-mix(in_srgb,var(--background)_85%,transparent)]',
+      'backdrop-blur-sm'
+    );
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+
+    await act(async () => {
+      finish(new Response(null, { status: 204 }));
+      await request;
+    });
+    expect(screen.getByRole('status')).toHaveTextContent('Analyzing');
+    rerender(renderOverlays(false));
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.getByRole('progressbar')).toBeInTheDocument();
   });
 });

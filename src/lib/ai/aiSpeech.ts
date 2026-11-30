@@ -4,6 +4,7 @@
 // audio is synthesized by OpenAI's speech model through /api/ai/speech, which attaches
 // OPENAI_API_KEY server-side — the same "no credential in the browser" rule as /api/ai/generate.
 import type { Locale, Translations } from '@/lib/i18n';
+import { trackedFetch } from '@/lib/apiActivity';
 import type { SqlExplanation } from './aiService';
 import { GuestNotEntitledError, isSessionRequiredResponse } from './aiService';
 
@@ -153,7 +154,7 @@ export async function synthesizeSpeech({
   // matters for the OpenAI engine, where it defaults to whichever concrete voice the gender maps to.
   const resolvedVoice = voice ?? OPENAI_VOICE_BY_GENDER[gender];
 
-  const response = await fetch('/api/ai/speech', {
+  const response = await trackedFetch('/api/ai/speech', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ text: input, model, voice: resolvedVoice, locale, gender }),

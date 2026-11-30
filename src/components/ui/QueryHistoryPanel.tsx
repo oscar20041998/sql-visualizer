@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { History, Loader2, Search, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -9,94 +9,50 @@ import { useAppStore } from '@/lib/store';
 import type { QueryHistoryEntry } from '@/lib/queryHistory';
 import {
   clearQueryHistory,
+  DEFAULT_QUERY_HISTORY_PAGE_SIZE,
   fetchQueryHistory,
   removeQueryHistoryEntry,
 } from '@/lib/queryHistoryClient';
-import { cosineSimilarity, tryEmbedText } from '@/lib/ai/embeddingService';
 import { currentSessionOwner } from '@/lib/demoAuth';
-
-const PAGE_SIZE = 20;
 
 export default function QueryHistoryPanel() {
   const router = useRouter();
   const settings = useAppStore((store) => store.settings);
   const t = getT(settings.locale);
   const [history, setHistory] = useState<QueryHistoryEntry[]>([]);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [searchInput, setSearchInput] = useState('');
+  const [query, setQuery] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [searchVector, setSearchVector] = useState<number[] | null>(null);
-  const [isSearching, setIsSearching] = useState(false);
-  const [searchNotice, setSearchNotice] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [isClearing, setIsClearing] = useState(false);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
-  const [page, setPage] = useState(1);
-  const searchVersion = useRef(0);
+  const [reload, setReload] = useState(0);
 
   useEffect(() => {
-    let active = true;
-    fetchQueryHistory()
-      .then((entries) => {
-        if (active) setHistory(entries);
+    const controller = new AbortController();
+    setIsLoading(true);
+    setLoadError(false);
+    fetchQueryHistory(page, DEFAULT_QUERY_HISTORY_PAGE_SIZE, query, controller.signal)
+      .then((response) => {
+        if (controller.signal.aborted) return;
+        setHistory(response.items);
+        setTotalPages(Math.max(1, response.totalPages));
+        if (response.page !== page) setPage(response.page);
       })
       .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
         console.error('[QueryHistory] Failed to load history', error);
-        if (active) setLoadError(true);
+        setLoadError(true);
       })
       .finally(() => {
-        if (active) setIsLoading(false);
+        if (!controller.signal.aborted) setIsLoading(false);
       });
-    return () => {
-      active = false;
-      searchVersion.current += 1;
-    };
-  }, []);
+    return () => controller.abort();
+  }, [page, query, reload]);
 
-  const updateSearch = useCallback((value: string) => {
-    searchVersion.current += 1;
-    setSearchQuery(value);
-    setSearchVector(null);
-    setSearchNotice(null);
-    setIsSearching(false);
-    setPage(1);
-  }, []);
-
-  const handleSearch = useCallback(async () => {
-    const query = searchQuery.trim();
-    if (!query) return;
-    const version = ++searchVersion.current;
-    setSearchVector(null);
-    setSearchNotice(null);
-    setIsSearching(true);
-    const embedded = await tryEmbedText(query, settings.aiConfig);
-    if (version !== searchVersion.current) return;
-    setIsSearching(false);
-    setPage(1);
-    if (embedded) setSearchVector(embedded.vector);
-    else setSearchNotice(t.queryHistorySemanticUnavailable);
-  }, [searchQuery, settings.aiConfig, t.queryHistorySemanticUnavailable]);
-
-  const results = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase();
-    if (!query) return history.map((entry) => ({ entry, score: null }));
-    if (searchVector) {
-      return history
-        .map((entry) => ({
-          entry,
-          score: entry.embedding ? cosineSimilarity(entry.embedding, searchVector) : null,
-        }))
-        .sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
-    }
-    return history
-      .filter((entry) => entry.sql.toLowerCase().includes(query))
-      .map((entry) => ({ entry, score: null }));
-  }, [history, searchQuery, searchVector]);
-
-  const totalPages = Math.max(1, Math.ceil(results.length / PAGE_SIZE));
-  const currentPage = Math.min(page, totalPages);
-  const visibleResults = results.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
-  useEffect(() => {
-    setPage((previous) => Math.min(previous, totalPages));
-  }, [totalPages]);
   const dateFormatter = useMemo(
     () =>
       new Intl.DateTimeFormat(settings.locale === 'vi' ? 'vi-VN' : 'en-US', {
@@ -105,6 +61,18 @@ export default function QueryHistoryPanel() {
       }),
     [settings.locale]
   );
+
+  const handleSearch = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setPage(1);
+    setQuery(searchInput.trim());
+  };
+
+  const handleClearSearch = () => {
+    setSearchInput('');
+    setQuery('');
+    setPage(1);
+  };
 
   const handleLoad = (entry: QueryHistoryEntry) => {
     const store = useAppStore.getState();
@@ -117,25 +85,37 @@ export default function QueryHistoryPanel() {
     router.push('/query-input');
   };
 
-  const handleDelete = async (id: string) => {
+  const handleDelete = async (entry: QueryHistoryEntry) => {
+    if (deletingId || !window.confirm(t.queryHistoryConfirmDelete)) return;
+    setDeletingId(entry.id);
     try {
-      await removeQueryHistoryEntry(id);
-      setHistory((previous) => previous.filter((entry) => entry.id !== id));
+      await removeQueryHistoryEntry(entry.id);
+      if (history.length === 1 && page > 1) setPage(page - 1);
+      else setReload((value) => value + 1);
     } catch (error) {
       console.error('[QueryHistory] Failed to delete query', error);
       toast.error(t.queryHistoryDeleteError);
+    } finally {
+      setDeletingId(null);
     }
   };
 
   const handleClearAll = async () => {
+    if (isClearing) return;
+    setIsClearing(true);
     try {
       await clearQueryHistory();
       setHistory([]);
-      setConfirmClearAll(false);
+      setTotalPages(1);
       setPage(1);
+      setQuery('');
+      setSearchInput('');
+      setConfirmClearAll(false);
     } catch (error) {
       console.error('[QueryHistory] Failed to clear history', error);
       toast.error(t.queryHistoryClearError);
+    } finally {
+      setIsClearing(false);
     }
   };
 
@@ -150,44 +130,36 @@ export default function QueryHistoryPanel() {
     <div className="mx-auto max-w-[112rem] space-y-6 px-4 py-5 sm:px-6 lg:px-7">
       <header className="floating-header px-4 py-3 sm:px-5">
         <h1 className="flex items-center gap-2 text-page-title text-foreground">
-          <span className="floating-header-icon"><History size={20} aria-hidden="true" /></span>
+          <span className="floating-header-icon">
+            <History size={20} aria-hidden="true" />
+          </span>
           {t.queryHistoryTitle}
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">{t.queryHistorySubtitle}</p>
       </header>
 
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <form
-          className="flex min-w-0 flex-1 flex-wrap items-center gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void handleSearch();
-          }}
-        >
+        <form className="flex min-w-0 flex-1 flex-wrap items-center gap-2" onSubmit={handleSearch}>
           <input
             type="search"
             aria-label={t.queryHistorySearchButton}
-            value={searchQuery}
-            onChange={(event) => updateSearch(event.target.value)}
+            value={searchInput}
+            onChange={(event) => setSearchInput(event.target.value)}
             placeholder={t.queryHistorySearchPlaceholder}
             className="min-h-11 min-w-0 flex-1 rounded-md border border-border bg-card px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:max-w-lg"
           />
           <button
             type="submit"
-            disabled={isSearching || !searchQuery.trim()}
+            disabled={isLoading}
             className="inline-flex min-h-11 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground active:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {isSearching ? (
-              <Loader2 size={14} className="motion-safe:animate-spin" aria-hidden="true" />
-            ) : (
-              <Search size={14} aria-hidden="true" />
-            )}
-            {isSearching ? t.queryHistorySearching : t.queryHistorySearchButton}
+            <Search size={14} aria-hidden="true" />
+            {t.queryHistorySearchButton}
           </button>
-          {searchQuery && (
+          {searchInput && (
             <button
               type="button"
-              onClick={() => updateSearch('')}
+              onClick={handleClearSearch}
               className="min-h-11 px-2 text-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {t.queryHistoryClearSearch}
@@ -199,12 +171,16 @@ export default function QueryHistoryPanel() {
             <div className="flex flex-wrap items-center gap-3 text-sm">
               <span>{t.queryHistoryConfirmClearAll}</span>
               <button
+                type="button"
+                disabled={isClearing}
                 onClick={() => void handleClearAll()}
-                className="min-h-11 text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="min-h-11 text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
               >
                 {t.queryHistoryConfirmYes}
               </button>
               <button
+                type="button"
+                disabled={isClearing}
                 onClick={() => setConfirmClearAll(false)}
                 className="min-h-11 text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
@@ -213,6 +189,7 @@ export default function QueryHistoryPanel() {
             </div>
           ) : (
             <button
+              type="button"
               onClick={() => setConfirmClearAll(true)}
               className="inline-flex min-h-11 items-center gap-2 text-sm text-muted-foreground hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
@@ -221,27 +198,39 @@ export default function QueryHistoryPanel() {
             </button>
           ))}
       </div>
-      {searchNotice && (
-        <p role="status" className="text-sm text-warning">
-          {searchNotice}
-        </p>
-      )}
+      <p className="text-xs text-muted-foreground">{t.queryHistorySearchNote}</p>
 
       {isLoading ? (
-        <p role="status" className="py-8 text-sm text-muted-foreground">
-          {t.queryHistorySearching}
+        <p
+          role="status"
+          aria-busy="true"
+          className="flex items-center gap-2 py-8 text-sm text-muted-foreground"
+        >
+          <Loader2 size={16} className="motion-safe:animate-spin" aria-hidden="true" />
+          {t.queryHistoryLoading}
         </p>
       ) : loadError ? (
-        <p role="alert" className="py-8 text-sm text-danger">
-          {t.queryHistoryLoadError}
-        </p>
+        <div className="py-8">
+          <p role="alert" className="text-sm text-danger">
+            {t.queryHistoryLoadError}
+          </p>
+          <button
+            type="button"
+            onClick={() => setReload((value) => value + 1)}
+            className="mt-3 min-h-11 text-sm text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {t.queryHistorySearchButton}
+          </button>
+        </div>
       ) : history.length === 0 ? (
         <div className="py-8">
-          <p className="text-sm font-medium text-foreground">{t.queryHistoryEmptyTitle}</p>
-          <p className="mt-1 text-sm text-muted-foreground">{t.queryHistoryEmptyHint}</p>
+          <p className="text-sm font-medium text-foreground">
+            {query ? t.queryHistoryNoResults : t.queryHistoryEmptyTitle}
+          </p>
+          {!query && (
+            <p className="mt-1 text-sm text-muted-foreground">{t.queryHistoryEmptyHint}</p>
+          )}
         </div>
-      ) : results.length === 0 ? (
-        <p className="py-8 text-sm text-muted-foreground">{t.queryHistoryNoResults}</p>
       ) : (
         <>
           <div className="overflow-x-auto rounded-lg border border-border">
@@ -262,26 +251,16 @@ export default function QueryHistoryPanel() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {visibleResults.map(({ entry, score }) => (
+                {history.map((entry) => (
                   <tr key={entry.id} className="align-top">
                     <td className="w-2/5 px-4 py-3">
                       <pre className="max-h-20 overflow-hidden whitespace-pre-wrap break-words font-mono text-code text-foreground">
-                        {entry.sql.slice(0, 240)}
+                        {entry.sql}
                       </pre>
-                      {score !== null && (
-                        <span className="mt-1 block text-xs text-primary">
-                          {Math.round(Math.max(0, score) * 100)}% {t.queryHistoryMatchLabel}
-                        </span>
-                      )}
-                      {score === null && !entry.embedding && !searchQuery && (
-                        <span className="mt-1 block text-xs text-muted-foreground">
-                          {t.queryHistoryEmbeddingPending}
-                        </span>
-                      )}
                     </td>
                     <td className="px-4 py-3 text-muted-foreground">{entry.dialect}</td>
                     <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">
-                      {dateFormatter.format(entry.createdAt)}
+                      {dateFormatter.format(new Date(entry.createdAt))}
                     </td>
                     <td className="px-4 py-3 text-xs text-muted-foreground">
                       {entry.complexityLevel && (
@@ -297,15 +276,18 @@ export default function QueryHistoryPanel() {
                     <td className="px-4 py-2">
                       <div className="flex items-center gap-2">
                         <button
+                          type="button"
                           onClick={() => handleLoad(entry)}
                           className="min-h-11 px-2 text-sm font-medium text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
                           {t.queryHistoryLoadButton}
                         </button>
                         <button
-                          onClick={() => void handleDelete(entry.id)}
+                          type="button"
+                          onClick={() => void handleDelete(entry)}
+                          disabled={deletingId !== null}
                           aria-label={`${t.queryHistoryDeleteButton}: ${entry.sql.slice(0, 60)}`}
-                          className="flex min-h-11 min-w-11 items-center justify-center text-muted-foreground hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          className="flex min-h-11 min-w-11 items-center justify-center text-muted-foreground hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
                         >
                           <Trash2 size={14} aria-hidden="true" />
                         </button>
@@ -321,20 +303,22 @@ export default function QueryHistoryPanel() {
             className="flex flex-wrap items-center justify-end gap-3 text-sm"
           >
             <button
-              disabled={currentPage === 1}
-              onClick={() => setPage(currentPage - 1)}
+              type="button"
+              disabled={page <= 1 || isLoading}
+              onClick={() => setPage((value) => Math.max(1, value - 1))}
               className="min-h-11 px-2 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
             >
               {t.previousPage}
             </button>
             <span className="text-muted-foreground">
               {t.queryHistoryPage
-                .replace('{current}', String(currentPage))
+                .replace('{current}', String(page))
                 .replace('{total}', String(totalPages))}
             </span>
             <button
-              disabled={currentPage === totalPages}
-              onClick={() => setPage(currentPage + 1)}
+              type="button"
+              disabled={page >= totalPages || isLoading}
+              onClick={() => setPage((value) => Math.min(totalPages, value + 1))}
               className="min-h-11 px-2 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
             >
               {t.nextPage}

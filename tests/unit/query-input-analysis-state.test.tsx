@@ -6,6 +6,7 @@ import QueryInputPage from '@/app/query-input/page';
 import { getT } from '@/lib/i18n';
 import { setDemoAuthenticated } from '@/lib/demoAuth';
 import { useAppStore } from '@/lib/store';
+import { saveQueryHistoryEntry } from '@/lib/queryHistoryClient';
 import { makeAnalysisResult } from '../utils/dashboardFixtures';
 import { resetTestStorage, signInAsDemoUser } from '../utils/test-setup';
 
@@ -84,7 +85,6 @@ vi.mock(
 
 vi.mock('@/lib/queryHistoryClient', () => ({
   saveQueryHistoryEntry: vi.fn().mockResolvedValue(null),
-  updateQueryHistoryEmbedding: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock('@/lib/ai/embeddingService', () => ({
@@ -125,6 +125,7 @@ beforeEach(async () => {
   pushMock.mockClear();
   replaceMock.mockClear();
   analyzeSqlMock.mockReset();
+  vi.mocked(saveQueryHistoryEntry).mockClear();
   await signInAsDemoUser();
 });
 
@@ -137,6 +138,7 @@ describe('Query Input publishes analysis state for the dashboard (FR-016)', () =
 
     await waitFor(() => expect(useAppStore.getState().analysisError).toBe('parser exploded'));
     expect(useAppStore.getState().isAnalyzing).toBe(false);
+    expect(saveQueryHistoryEntry).not.toHaveBeenCalled();
     // A failed analysis must not navigate to a dashboard that has no result.
     expect(pushMock).not.toHaveBeenCalledWith('/sql-metrics-dashboard');
   });
@@ -153,6 +155,10 @@ describe('Query Input publishes analysis state for the dashboard (FR-016)', () =
     expect(useAppStore.getState().isAnalyzing).toBe(false);
     expect(pushMock).toHaveBeenCalledWith('/sql-metrics-dashboard');
     expect(analyzeSqlMock).toHaveBeenCalledWith(SAMPLE_SQL, 'mysql', 'en');
+    expect(saveQueryHistoryEntry).toHaveBeenCalledOnce();
+    expect(saveQueryHistoryEntry).toHaveBeenCalledWith(
+      expect.objectContaining({ sql: SAMPLE_SQL, dialect: 'mysql', tableCount: 3, joinCount: 1 })
+    );
   });
 
   it('shows the loading state while the analysis is in flight', async () => {

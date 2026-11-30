@@ -333,11 +333,11 @@ Phân quyền được thực thi tại ranh giới máy chủ; việc chỉ ẩ
 
 ### Hướng dẫn cấu hình đăng nhập Google & Microsoft
 
-Đăng nhập xã hội chạy hoàn toàn phía trình duyệt theo OAuth 2.0 implicit flow (`response_type=token`),
-không cần OAuth client phía máy chủ: nút đăng nhập mở màn hình đồng ý của nhà cung cấp trong một popup,
-trang `/oauth/callback` chuyển kết quả về bảng đăng nhập qua `postMessage`, và máy chủ xác minh access
-token nhận được rồi mới cấp session cookie. Mỗi nhà cung cấp được bật bằng một client ID công khai trong
-`.env.local`:
+Các nút Google/Microsoft và giao diện callback vẫn được giữ, nhưng backend chưa có API OAuth chính thức
+để xác minh nhà cung cấp và cấp JWT ứng dụng. Hoàn tất màn hình đồng ý không đăng nhập người dùng vào
+ứng dụng; access/ID token của nhà cung cấp không phải JWT ứng dụng. Không gửi email hoặc thời gian đăng
+nhập do frontend tạo làm workaround. Popup/callback hiện kết thúc bằng thông báo chưa tích hợp. Client ID
+chỉ bật giao diện đồng ý, không bật đăng nhập ứng dụng:
 
 ```env
 NEXT_PUBLIC_GOOGLE_CLIENT_ID=your-google-client-id.apps.googleusercontent.com
@@ -350,8 +350,8 @@ NEXT_PUBLIC_MICROSOFT_CLIENT_ID=your-azure-app-client-id
 | Microsoft    | `https://login.microsoftonline.com/common/oauth2/v2.0/authorize` | `openid profile email User.Read` | `<origin>/oauth/callback` |
 
 `<origin>` là scheme, host và cổng đang phục vụ ứng dụng (`http://localhost:4028` cho development
-server). Hồ sơ được đọc từ `https://www.googleapis.com/oauth2/v3/userinfo` (Google) hoặc
-`https://graph.microsoft.com/v1.0/me` (Microsoft Graph).
+server). Luồng đăng nhập không gọi endpoint hồ sơ Google/Microsoft. Backend cần bổ sung API chính thức
+để xác minh token nhà cung cấp và cấp JWT trước khi tính năng này có thể xác thực người dùng.
 
 **Google.** Trong Google Cloud Console → APIs & Services → Credentials, tạo OAuth client ID loại _Web
 application_ với `http://localhost:4028` là Authorized JavaScript origin và
@@ -685,7 +685,7 @@ Truy vấn được cải thiện
 | Chuẩn hóa MyBatis XML → SQL                     | Hoàn thành      | Cốt lõi                |
 | Chẩn đoán lỗi định dạng bằng AI                 | Hoàn thành      | AI                     |
 | So sánh Trước / Sau SQL                         | Hoàn thành      | Cốt lõi                |
-| Đăng nhập Google / Microsoft                    | Hoàn thành      | Xác thực               |
+| Đăng nhập Google / Microsoft                    | Chỉ có giao diện; thiếu API backend | Xác thực |
 | Truy cập khách (không cần tài khoản)            | Đang phát triển | Xác thực               |
 | Tiếng Việt / Tiếng Anh                          | Hoàn thành      | Trải nghiệm người dùng |
 | Đọc nội dung bằng giọng nói                     | Hoàn thành      | AI                     |
@@ -707,7 +707,7 @@ Truy vấn được cải thiện
 - [x] Chuẩn hóa MyBatis.
 - [x] Chẩn đoán lỗi định dạng bằng AI (chẩn đoán kèm SQL thay thế giới hạn theo vùng, sau cổng xem lại trước khi áp dụng).
 - [x] Bảng so sánh Trước / Sau SQL (snapshot từ trình chỉnh sửa, diff Monaco đầy đủ, phát hiện xác định kèm giới hạn parser và đánh giá AI có cấu trúc tùy chọn; không thực thi hay tự động viết lại SQL).
-- [x] OAuth Google / Microsoft.
+- [ ] Backend xác minh OAuth Google/Microsoft và cấp JWT ứng dụng.
 - [ ] Truy cập khách không cần tài khoản — đang phát triển, chưa có cơ chế kiểm soát ở máy chủ.
 - [x] Đa ngôn ngữ Tiếng Việt / Tiếng Anh.
 

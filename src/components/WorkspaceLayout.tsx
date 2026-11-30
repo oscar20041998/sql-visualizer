@@ -1,8 +1,10 @@
 'use client';
 
-import React from 'react';
+import React, { useSyncExternalStore } from 'react';
 import { usePathname } from 'next/navigation';
 import AppLayout from '@/components/AppLayout';
+import ApiActivityOverlay from '@/components/ui/ApiActivityOverlay';
+import { getApiActivity, getServerApiActivity, subscribeApiActivity } from '@/lib/apiActivity';
 
 const WORKSPACE_ROUTES = new Set([
   '/query-input',
@@ -18,6 +20,18 @@ const WORKSPACE_ROUTES = new Set([
 
 export default function WorkspaceLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const { pending, failed } = useSyncExternalStore(
+    subscribeApiActivity,
+    getApiActivity,
+    getServerApiActivity
+  );
 
-  return WORKSPACE_ROUTES.has(pathname) ? <AppLayout>{children}</AppLayout> : children;
+  return (
+    <>
+      <div className="contents" inert={pending > 0 || failed}>
+        {WORKSPACE_ROUTES.has(pathname) ? <AppLayout>{children}</AppLayout> : children}
+      </div>
+      <ApiActivityOverlay />
+    </>
+  );
 }

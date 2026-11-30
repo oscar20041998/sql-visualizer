@@ -35,7 +35,7 @@ Công cụ phân tích và trực quan hóa SQL toàn diện, xây dựng bằng
 
 ### Xác thực
 
-- **Đăng nhập / Đăng ký** - Cổng thông tin xác thực Demo (`admin` / `1234@`) cộng với các nút đăng nhập Google/Microsoft trên trang đích trước khi không gian truy vấn có thể truy cập. Hướng dẫn cấu hình: [Tùy chọn: Đăng nhập Google và Microsoft](#tùy-chọn-đăng-nhập-google-và-microsoft)
+- **Đăng nhập / Đăng ký** - Đăng nhập email/mật khẩu và đăng ký tài khoản dùng API auth của backend. Các nút Google/Microsoft vẫn hiển thị nhưng chưa thể đăng nhập vào backend cho đến khi có API OAuth chính thức để xác minh và cấp JWT.
 - **Truy cập Guest (đang phát triển)** - Một đường dẫn "tiếp tục mà không cần tài khoản" cho phép khách truy cập dưới dạng người dùng ẩn danh để đánh giá. Khách nhận được mọi khả năng không phải AI: phân tích cú pháp SQL và định dạng, biểu đồ quan hệ, xếp độ phức tạp, bảng chỉ số, phân tích CTE và tất cả xuất. **Các tính năng hỗ trợ AI được dành riêng cho người dùng đã đăng nhập** — bao gồm những tính năng chạy theo mô hình được cấu hình cục bộ. Spec: [`specs/013-guest-access-mode/`](./specs/013-guest-access-mode/). **Chưa được phát hành** — xem lưu ý trạng thái dưới đây.
 
 > **Trạng thái truy cập Guest:** đang phát triển (1 trong 74 hành vi được theo dõi được thực hiện). Việc thực thi server-side bảo vệ công suất AI được chia sẻ không có sẵn, vì vậy các tuyến đường AI hiện đó chấp nhận những người gọi không được xác thực. Không tiếp xúc một triển khai công khai cho đến khi điều đó kết thúc.
@@ -246,15 +246,17 @@ npm run build:database-knowledge-index
 
 Lệnh này yêu cầu Ollama chạy và dump nguồn `src/lib/ai/document_chunks.json` cục bộ có sẵn. Nó nhúng lại khoảng 82,000 trích dẫn sách hướng dẫn với `all-minilm`, sau đó ghi một chỉ mục nhị phân cục bộ dưới `src/lib/ai/data/`. Chỉ mục được cố ý bỏ qua git và mất khoảng 20-30 phút để xây dựng; chỉ chạy lại khi dump nguồn hoặc mô hình nhúng thay đổi.
 
-### Tùy chọn: Đăng nhập Google và Microsoft
+### Trạng thái đăng nhập Google và Microsoft
 
-Trang đăng nhập có thể xác thực người dùng bằng tài khoản Google hoặc Microsoft thật. Luồng chạy hoàn
-toàn trong trình duyệt theo OAuth 2.0 implicit flow (`response_type=token`): nút bấm mở màn hình đồng ý
-của nhà cung cấp trong một popup, `/oauth/callback` chuyển kết quả trở lại trang đăng nhập, và máy chủ
-xác minh access token nhận được rồi mới cấp session cookie. Chỉ cần client ID công khai — không cần
-OAuth client phía máy chủ và không cần client secret.
+Các nút Google/Microsoft và giao diện callback vẫn được giữ, nhưng đăng nhập OAuth hiện bị chặn:
+backend chưa có endpoint chính thức để xác minh token của nhà cung cấp và cấp JWT của ứng dụng.
+Hoàn tất màn hình đồng ý của nhà cung cấp không đồng nghĩa đã đăng nhập vào ứng dụng. Không dùng
+access token hoặc ID token Google/Microsoft thay cho JWT ứng dụng, và không gửi email hay thời gian
+đăng nhập do frontend tự khai báo để làm workaround. Cần bổ sung xác minh OAuth và cấp JWT ở backend
+trước khi bật tích hợp này.
 
-Thêm các client ID bạn muốn bật vào `.env.local`:
+Client ID trong `.env.local` chỉ bật giao diện đồng ý của nhà cung cấp; chúng không bật đăng nhập
+ứng dụng cho đến khi backend có tích hợp nêu trên:
 
 ```env
 NEXT_PUBLIC_GOOGLE_CLIENT_ID=your-google-client-id.apps.googleusercontent.com
@@ -297,15 +299,13 @@ Nhà cung cấp nào chưa có biến tương ứng vẫn hiển thị thông b�
 5. Bỏ qua **Certificates & secrets** — luồng này không dùng client secret. Copy **Application (client) ID**
    vào `NEXT_PUBLIC_MICROSOFT_CLIENT_ID`.
 
-**Hoàn tất và kiểm tra**
+**Hành vi hiện tại**
 
 1. Khởi động lại dev server sau khi sửa `.env.local`: giá trị `NEXT_PUBLIC_*` được nhúng lúc Next.js khởi
-   động, nếu không các nút vẫn đọc giá trị cũ.
-2. Đăng xuất, bấm **Google** hoặc **Microsoft** và đồng ý màn hình consent trong popup. Phải cho phép
-   popup cho origin của ứng dụng (nếu không, nút sẽ báo `Allow Popups to continue signing in.`).
-3. Kết quả mong đợi: toast `Đã đăng nhập bằng Google với tài khoản <name>.` và chuyển hướng tới
-   `/query-input`. Hủy màn hình consent sẽ hiện `Đã hủy hoặc bị nhà cung cấp từ chối xác thực.`
-4. Với phiên bản triển khai thật, đăng ký origin thực tế làm mục bổ sung ở cả hai console, ví dụ
+   động.
+2. Popup có thể hoàn tất màn hình đồng ý, nhưng ứng dụng sẽ báo backend OAuth chưa khả dụng và không
+   tạo phiên đăng nhập ứng dụng.
+3. Khi tích hợp backend trong tương lai, đăng ký origin triển khai thực tế ở cả hai console, ví dụ
    `https://your-domain/oauth/callback`.
 
 ## 📁 Cấu trúc dự án

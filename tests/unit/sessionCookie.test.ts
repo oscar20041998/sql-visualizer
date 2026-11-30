@@ -6,14 +6,11 @@ import {
   buildSessionCookieValue,
   buildClearedSessionCookieValue,
   evaluateSession,
+  requireAiSession,
   SESSION_COOKIE_NAME,
 } from '@/lib/sessionCookie';
 import { signSessionValue } from '@/lib/sessionCrypto';
-import {
-  GuestNotEntitledError,
-  isSessionRequiredResponse,
-  readFailure,
-} from '@/lib/ai/aiService';
+import { GuestNotEntitledError, isSessionRequiredResponse, readFailure } from '@/lib/ai/aiService';
 
 const ORIGINAL_SECRET = process.env.SESSION_SECRET;
 
@@ -37,6 +34,21 @@ describe('session cookie — server-issued and signed (specs/013 US3)', () => {
   it('round-trips a session it signed itself', () => {
     const value = encodeSession('demo', 1_700_000_000_000);
     expect(decodeSession(value)).toEqual({ kind: 'demo', startedAt: 1_700_000_000_000 });
+  });
+
+  it('round-trips an application session and honors its token lifetime', () => {
+    const startedAt = Date.now();
+    const expiresAt = startedAt + 45_000;
+    const value = encodeSession('application', startedAt, expiresAt);
+
+    expect(decodeSession(value)).toEqual({ kind: 'application', startedAt, expiresAt });
+    expect(buildSessionCookieValue('application', startedAt, 45)).toContain('Max-Age=45');
+  });
+
+  it('refuses an application cookie after its signed expiry', () => {
+    const value = encodeSession('application', Date.now() - 10_000, Date.now() - 1);
+
+    expect(decodeSession(value)).toBeNull();
   });
 
   it('is HttpOnly so script cannot read or rewrite it', () => {
@@ -70,7 +82,11 @@ describe('session cookie — server-issued and signed (specs/013 US3)', () => {
     // Sanity: a legitimately signed demo value would verify, so this test is not vacuous.
     expect(decodeSession(edited)).toEqual({ kind: 'demo', startedAt: expect.any(Number) });
     // Mixing a real signature with a different payload must not verify.
-    expect(decodeSession(`${encodeURIComponent(JSON.stringify({ kind: 'demo', startedAt: 1 }))}.${signature}`)).toBeNull();
+    expect(
+      decodeSession(
+        `${encodeURIComponent(JSON.stringify({ kind: 'demo', startedAt: 1 }))}.${signature}`
+      )
+    ).toBeNull();
   });
 
   it('refuses a cookie signed under a different key', () => {
@@ -82,7 +98,9 @@ describe('session cookie — server-issued and signed (specs/013 US3)', () => {
   it('refuses a signature belonging to another payload', () => {
     const other = signSessionValue('something-else');
     const [, signature] = other.split('.');
-    expect(decodeSession(`${encodeSession('demo', Date.now()).split('.')[0]}.${signature}`)).toBeNull();
+    expect(
+      decodeSession(`${encodeSession('demo', Date.now()).split('.')[0]}.${signature}`)
+    ).toBeNull();
   });
 
   it('treats a missing or malformed cookie as no session, never a throw', () => {
@@ -99,6 +117,18 @@ describe('session cookie — server-issued and signed (specs/013 US3)', () => {
       kind: 'social',
       startedAt: 1_700_000_000_000,
     });
+  });
+
+  it('allows a backend-verified application cookie through the AI session guard', () => {
+    const cookie = buildSessionCookieValue('application', Date.now(), 60);
+    const value = cookie.split(';')[0].split('=').slice(1).join('=');
+
+    expect(
+      requireAiSession(requestWithCookie(value), {
+        route: '/api/ai/generate',
+        alwaysRefuseGuest: true,
+      })
+    ).toBeNull();
   });
 
   it('reads a signed cookie that sits among other cookies', () => {
@@ -133,7 +163,10 @@ describe('session cookie — server-issued and signed (specs/013 US3)', () => {
 
   describe('readFailure', () => {
     const respond = (status: number, body: unknown) =>
-      new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { 'content-type': 'application/json' },
+      });
 
     it('raises the guest refusal rather than the generic message', async () => {
       await expect(
@@ -142,156 +175,215 @@ describe('session cookie — server-issued and signed (specs/013 US3)', () => {
     });
 
     it('surfaces the route message for any other failure', async () => {
-      await expect(readFailure(respond(502, { error: 'Provider unreachable' }), 'fallback')).rejects.toThrow(
-        'Provider unreachable'
-      );
+      await expect(
+        readFailure(respond(502, { error: 'Provider unreachable' }), 'fallback')
+      ).rejects.toThrow('Provider unreachable');
     });
 
     // A proxy or a crash can answer with HTML, so the body may not be JSON at all.
     it('falls back rather than throwing a parse error', async () => {
-      await expect(readFailure(new Response('<html>502</html>', { status: 502 }), 'fallback')).rejects.toThrow(
-        'fallback'
-      );
+      await expect(
+        readFailure(new Response('<html>502</html>', { status: 502 }), 'fallback')
+      ).rejects.toThrow('fallback');
     });
   });
 
-/**
- * Route-level contract for `POST /api/session` (specs/013-guest-access-mode, US3).
- *
- * The cookie tests prove the value is signed. These prove the thing that actually closes the hole:
- * **the server decides what it hands out.** A correctly signed cookie for a credential the server
- * never verified would be worthless, so each case asserts on the `Set-Cookie` header, not only the
- * status — a cookie set to an empty value is still sent by the browser.
- */
-describe('/api/session — the server issues, the client only asks', () => {
-  const ORIGINAL_SECRET = process.env.SESSION_SECRET;
-  const ORIGINAL_PASSWORD = process.env.DEMO_ADMIN_PASSWORD;
+  /**
+   * Route-level contract for `POST /api/session` (specs/013-guest-access-mode, US3).
+   *
+   * The cookie tests prove the value is signed. These prove the thing that actually closes the hole:
+   * **the server decides what it hands out.** A correctly signed cookie for a credential the server
+   * never verified would be worthless, so each case asserts on the `Set-Cookie` header, not only the
+   * status — a cookie set to an empty value is still sent by the browser.
+   */
+  describe('/api/session — the server issues, the client only asks', () => {
+    const ORIGINAL_SECRET = process.env.SESSION_SECRET;
+    const ORIGINAL_PASSWORD = process.env.DEMO_ADMIN_PASSWORD;
+    const ORIGINAL_API_BASE_URL = process.env.API_BASE_URL;
 
-  beforeEach(() => {
-    process.env.SESSION_SECRET = 'test-secret';
-    process.env.DEMO_ADMIN_PASSWORD = 'correct-horse';
-  });
-
-  afterEach(() => {
-    vi.unstubAllGlobals();
-    if (ORIGINAL_SECRET === undefined) delete process.env.SESSION_SECRET;
-    else process.env.SESSION_SECRET = ORIGINAL_SECRET;
-    if (ORIGINAL_PASSWORD === undefined) delete process.env.DEMO_ADMIN_PASSWORD;
-    else process.env.DEMO_ADMIN_PASSWORD = ORIGINAL_PASSWORD;
-  });
-
-  const post = async (body: unknown) => {
-    const { POST } = await import('@/app/api/session/route');
-    return POST(
-      new Request('http://localhost/api/session', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(body),
-      })
-    );
-  };
-
-  const setCookieOf = (response: Response) => response.headers.get('set-cookie');
-
-  // A guest grants the least, so issuing one freely costs the operator nothing.
-  it('issues a guest cookie with no credential at all', async () => {
-    const response = await post({ kind: 'guest' });
-    expect(response.status).toBe(200);
-    expect(setCookieOf(response)).toContain('HttpOnly');
-    expect(setCookieOf(response)).toContain('sqlv_session=');
-  });
-
-  it('refuses a wrong demo password and sets no cookie', async () => {
-    const response = await post({ kind: 'demo', password: 'wrong' });
-    expect(response.status).toBe(401);
-    expect(setCookieOf(response)).toBeNull();
-  });
-
-  it('refuses a missing demo password', async () => {
-    const response = await post({ kind: 'demo' });
-    expect(response.status).toBe(401);
-    expect(setCookieOf(response)).toBeNull();
-  });
-
-  it('issues a demo cookie only for the correct password', async () => {
-    const response = await post({ kind: 'demo', password: 'correct-horse' });
-    expect(response.status).toBe(200);
-    expect(setCookieOf(response)).toContain('sqlv_session=');
-  });
-
-  it('never echoes the supplied credential back', async () => {
-    const response = await post({ kind: 'demo', password: 'correct-horse' });
-    expect(await response.text()).not.toContain('correct-horse');
-  });
-
-  describe('social sessions', () => {
-    it('refuses a token the provider does not recognise', async () => {
-      vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 401 })));
-      const response = await post({ kind: 'social', provider: 'google', accessToken: 'fake' });
-      expect(response.status).toBe(401);
-      expect(setCookieOf(response)).toBeNull();
+    beforeEach(() => {
+      process.env.SESSION_SECRET = 'test-secret';
+      process.env.DEMO_ADMIN_PASSWORD = 'correct-horse';
     });
 
-    // Fail closed: an unreachable provider means the token is unverified, not presumed good.
-    it('refuses when the provider cannot be reached at all', async () => {
-      vi.stubGlobal(
-        'fetch',
-        vi.fn(async () => {
-          throw new Error('network down');
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      if (ORIGINAL_SECRET === undefined) delete process.env.SESSION_SECRET;
+      else process.env.SESSION_SECRET = ORIGINAL_SECRET;
+      if (ORIGINAL_PASSWORD === undefined) delete process.env.DEMO_ADMIN_PASSWORD;
+      else process.env.DEMO_ADMIN_PASSWORD = ORIGINAL_PASSWORD;
+      if (ORIGINAL_API_BASE_URL === undefined) delete process.env.API_BASE_URL;
+      else process.env.API_BASE_URL = ORIGINAL_API_BASE_URL;
+    });
+
+    const post = async (body: unknown) => {
+      const { POST } = await import('@/app/api/session/route');
+      return POST(
+        new Request('http://localhost/api/session', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
         })
       );
-      const response = await post({ kind: 'social', provider: 'google', accessToken: 'token' });
+    };
+
+    const setCookieOf = (response: Response) => response.headers.get('set-cookie');
+
+    // A guest grants the least, so issuing one freely costs the operator nothing.
+    it('issues a guest cookie with no credential at all', async () => {
+      const response = await post({ kind: 'guest' });
+      expect(response.status).toBe(200);
+      expect(setCookieOf(response)).toContain('HttpOnly');
+      expect(setCookieOf(response)).toContain('sqlv_session=');
+    });
+
+    it('refuses a wrong demo password and sets no cookie', async () => {
+      const response = await post({ kind: 'demo', password: 'wrong' });
       expect(response.status).toBe(401);
       expect(setCookieOf(response)).toBeNull();
     });
 
-    it('issues the cookie only once the provider confirms the token', async () => {
-      const providerFetch = vi.fn(async () => new Response('{}', { status: 200 }));
-      vi.stubGlobal('fetch', providerFetch);
-      const response = await post({ kind: 'social', provider: 'google', accessToken: 'good-token' });
+    it('refuses a missing demo password', async () => {
+      const response = await post({ kind: 'demo' });
+      expect(response.status).toBe(401);
+      expect(setCookieOf(response)).toBeNull();
+    });
+
+    it('issues a demo cookie only for the correct password', async () => {
+      const response = await post({ kind: 'demo', password: 'correct-horse' });
       expect(response.status).toBe(200);
       expect(setCookieOf(response)).toContain('sqlv_session=');
-      // The token must actually be presented, otherwise the "check" verifies nothing.
-      expect(String(providerFetch.mock.calls[0][0])).toContain('googleapis.com');
+    });
+
+    it('never echoes the supplied credential back', async () => {
+      const response = await post({ kind: 'demo', password: 'correct-horse' });
+      expect(await response.text()).not.toContain('correct-horse');
+    });
+
+    describe('social sessions', () => {
+      it('refuses a token the provider does not recognise', async () => {
+        vi.stubGlobal(
+          'fetch',
+          vi.fn(async () => new Response('', { status: 401 }))
+        );
+        const response = await post({ kind: 'social', provider: 'google', accessToken: 'fake' });
+        expect(response.status).toBe(401);
+        expect(setCookieOf(response)).toBeNull();
+      });
+
+      describe('application sessions', () => {
+        it('validates the JWT with the Java profile API before issuing a bounded cookie', async () => {
+          process.env.API_BASE_URL = 'http://localhost:8080/api';
+          const expiresAt = Math.floor(Date.now() / 1000) + 3600;
+          const token = `header.${Buffer.from(JSON.stringify({ exp: expiresAt })).toString('base64url')}.signature`;
+          const fetchMock = vi.fn(
+            async () => new Response(JSON.stringify({ email: 'user@example.com' }))
+          );
+          vi.stubGlobal('fetch', fetchMock);
+
+          const response = await post({ kind: 'application', token });
+
+          expect(response.status).toBe(200);
+          const responseBody = await response.text();
+          expect(JSON.parse(responseBody)).toEqual({ ok: true, kind: 'application' });
+          expect(responseBody).not.toContain(token);
+          expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
+            'http://localhost:8080/api/user/profile'
+          );
+          expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get('authorization')).toBe(
+            `Bearer ${token}`
+          );
+          const cookie = setCookieOf(response);
+          expect(cookie).toContain('HttpOnly');
+          expect(cookie).toMatch(/Max-Age=35\d\d/);
+          const value = cookie!.split(';')[0].split('=').slice(1).join('=');
+          expect(decodeSession(value)).toMatchObject({
+            kind: 'application',
+            startedAt: expect.any(Number),
+            expiresAt: expect.any(Number),
+          });
+        });
+
+        it('refuses an invalid application JWT and clears any prior session cookie', async () => {
+          process.env.API_BASE_URL = 'http://localhost:8080/api';
+          vi.stubGlobal(
+            'fetch',
+            vi.fn(async () => new Response('{}', { status: 401 }))
+          );
+
+          const response = await post({ kind: 'application', token: 'invalid-app-token' });
+
+          expect(response.status).toBe(401);
+          expect(setCookieOf(response)).toContain('Max-Age=0');
+          expect(await response.text()).not.toContain('invalid-app-token');
+        });
+      });
+
+      // Fail closed: an unreachable provider means the token is unverified, not presumed good.
+      it('refuses when the provider cannot be reached at all', async () => {
+        vi.stubGlobal(
+          'fetch',
+          vi.fn(async () => {
+            throw new Error('network down');
+          })
+        );
+        const response = await post({ kind: 'social', provider: 'google', accessToken: 'token' });
+        expect(response.status).toBe(401);
+        expect(setCookieOf(response)).toBeNull();
+      });
+
+      it('issues the cookie only once the provider confirms the token', async () => {
+        const providerFetch = vi.fn(async () => new Response('{}', { status: 200 }));
+        vi.stubGlobal('fetch', providerFetch);
+        const response = await post({
+          kind: 'social',
+          provider: 'google',
+          accessToken: 'good-token',
+        });
+        expect(response.status).toBe(200);
+        expect(setCookieOf(response)).toContain('sqlv_session=');
+        // The token must actually be presented, otherwise the "check" verifies nothing.
+        expect(String(providerFetch.mock.calls[0][0])).toContain('googleapis.com');
+      });
+    });
+
+    it('rejects an unknown session kind', async () => {
+      for (const kind of ['admin', 'superuser', '', null, 1]) {
+        const response = await post({ kind });
+        expect(response.status).toBe(400);
+        expect(setCookieOf(response)).toBeNull();
+      }
+    });
+
+    it('rejects a malformed body without a 500', async () => {
+      const { POST } = await import('@/app/api/session/route');
+      const response = await POST(
+        new Request('http://localhost/api/session', { method: 'POST', body: 'not json' })
+      );
+      expect(response.status).toBe(400);
+    });
+
+    it('clears the cookie on DELETE', async () => {
+      const { DELETE } = await import('@/app/api/session/route');
+      const cookie = setCookieOf(DELETE());
+      expect(cookie).toContain('HttpOnly');
+      expect(cookie).toContain('Max-Age=0');
+    });
+
+    // The end-to-end property: whatever the server issues must verify, so the client's readSession
+    // and the route's issue step cannot drift apart.
+    it('issues cookies that decodeSession can verify', async () => {
+      const response = await post({ kind: 'demo', password: 'correct-horse' });
+      const value = setCookieOf(response)!.split(';')[0].split('=').slice(1).join('=');
+      expect(decodeSession(value)).toEqual({ kind: 'demo', startedAt: expect.any(Number) });
     });
   });
-
-  it('rejects an unknown session kind', async () => {
-    for (const kind of ['admin', 'superuser', '', null, 1]) {
-      const response = await post({ kind });
-      expect(response.status).toBe(400);
-      expect(setCookieOf(response)).toBeNull();
-    }
-  });
-
-  it('rejects a malformed body without a 500', async () => {
-    const { POST } = await import('@/app/api/session/route');
-    const response = await POST(
-      new Request('http://localhost/api/session', { method: 'POST', body: 'not json' })
-    );
-    expect(response.status).toBe(400);
-  });
-
-  it('clears the cookie on DELETE', async () => {
-    const { DELETE } = await import('@/app/api/session/route');
-    const cookie = setCookieOf(DELETE());
-    expect(cookie).toContain('HttpOnly');
-    expect(cookie).toContain('Max-Age=0');
-  });
-
-  // The end-to-end property: whatever the server issues must verify, so the client's readSession
-  // and the route's issue step cannot drift apart.
-  it('issues cookies that decodeSession can verify', async () => {
-    const response = await post({ kind: 'demo', password: 'correct-horse' });
-    const value = setCookieOf(response)!.split(';')[0].split('=').slice(1).join('=');
-    expect(decodeSession(value)).toEqual({ kind: 'demo', startedAt: expect.any(Number) });
-  });
-});
 
   // A forged or absent cookie must fail toward refusal, never toward access.
   it('refuses a guest and a missing session, and allows a verified identity', () => {
     const guest = { kind: 'guest', startedAt: 1 } as const;
     const demo = { kind: 'demo', startedAt: 1 } as const;
+    const application = { kind: 'application', startedAt: 1 } as const;
 
     expect(evaluateSession(guest, { alwaysRefuseGuest: true })).toEqual({
       allowed: false,
@@ -301,5 +393,6 @@ describe('/api/session — the server issues, the client only asks', () => {
     expect(evaluateSession(null, {}).allowed).toBe(false);
     expect(evaluateSession(null, { allowAnonymous: true }).allowed).toBe(true);
     expect(evaluateSession(demo, { alwaysRefuseGuest: true }).allowed).toBe(true);
+    expect(evaluateSession(application, { alwaysRefuseGuest: true }).allowed).toBe(true);
   });
 });

@@ -5,12 +5,13 @@
  * routes have no proof of anything, so an anonymous caller could spend the operator's metered quota.
  *
  * The cookie is **minted and signed by the server** and is `HttpOnly`, so script cannot read or write
- * it (see {@link signSessionValue}). Its value carries only the session kind and start time — never an
- * email, display name, provider token or API key (FR-028).
+ * it (see {@link signSessionValue}). Its value carries only the session kind and timing metadata —
+ * never an email, display name, provider token or API key (FR-028).
  *
  * Note what this does and does not prove. The signature stops a caller from editing `kind` to
- * `demo`. It does not by itself make the app authenticated: minting a `demo` or `social` session
- * still requires the server to check something real, which it does in the `/api/session` route.
+ * `demo`. It does not by itself make the app authenticated: minting a `demo`, `social` or
+ * `application` session still requires the server to check something real, which it does in the
+ * `/api/session` route.
  */
 
 import { signSessionValue, verifySessionValue } from '@/lib/sessionCrypto';
@@ -18,21 +19,35 @@ import { createLogger } from '@/lib/logging/logger';
 
 export const SESSION_COOKIE_NAME = 'sqlv_session';
 
-export type SessionKind = 'guest' | 'demo' | 'social' | 'none';
+export type SessionKind = 'guest' | 'demo' | 'social' | 'application' | 'none';
 
 export interface ServerSession {
   kind: SessionKind;
   startedAt: number;
+  expiresAt?: number;
 }
 
 function isSessionKind(value: unknown): value is SessionKind {
-  return value === 'guest' || value === 'demo' || value === 'social' || value === 'none';
+  return (
+    value === 'guest' ||
+    value === 'demo' ||
+    value === 'social' ||
+    value === 'application' ||
+    value === 'none'
+  );
 }
 
 function isServerSession(value: unknown): value is ServerSession {
   if (!value || typeof value !== 'object') return false;
   const session = value as Partial<ServerSession>;
-  return isSessionKind(session.kind) && typeof session.startedAt === 'number';
+  return (
+    isSessionKind(session.kind) &&
+    typeof session.startedAt === 'number' &&
+    (session.kind !== 'application' ||
+      (typeof session.expiresAt === 'number' && Number.isFinite(session.expiresAt))) &&
+    (session.expiresAt === undefined ||
+      (typeof session.expiresAt === 'number' && Number.isFinite(session.expiresAt)))
+  );
 }
 
 /**
@@ -42,8 +57,22 @@ function isServerSession(value: unknown): value is ServerSession {
  * The JSON is percent-encoded so the value is safe inside a cookie header, then signed. Pure, so
  * the issuing route and any test can call it.
  */
-export function encodeSession(kind: Exclude<SessionKind, 'none'>, startedAt: number): string {
-  const payload = encodeURIComponent(JSON.stringify({ kind, startedAt } satisfies ServerSession));
+export function encodeSession(
+  kind: Exclude<SessionKind, 'none'>,
+  startedAt: number,
+  expiresAt?: number
+): string {
+  if (kind === 'application' && (expiresAt === undefined || !Number.isFinite(expiresAt))) {
+    throw new Error('Application sessions require a finite expiry.');
+  }
+
+  const payload = encodeURIComponent(
+    JSON.stringify({
+      kind,
+      startedAt,
+      ...(expiresAt === undefined ? {} : { expiresAt }),
+    } satisfies ServerSession)
+  );
   return signSessionValue(payload);
 }
 
@@ -59,7 +88,9 @@ export function decodeSession(value: string | undefined): ServerSession | null {
   if (!payload) return null;
   try {
     const parsed: unknown = JSON.parse(decodeURIComponent(payload));
-    if (isServerSession(parsed)) return parsed;
+    if (!isServerSession(parsed)) return null;
+    if (parsed.expiresAt !== undefined && parsed.expiresAt <= Date.now()) return null;
+    return parsed;
   } catch {
     // A correctly signed but unparseable payload means a server/client version mismatch, not a call
     // worth surfacing; treat it as no session.
@@ -101,16 +132,24 @@ export function sessionCookieOptions({ maxAge }: { maxAge?: number } = {}) {
 /** Renders the `Set-Cookie` header value. */
 export function buildSessionCookieValue(
   kind: Exclude<SessionKind, 'none'>,
-  startedAt: number
+  startedAt: number,
+  maxAge?: number
 ): string {
-  const { name, maxAge } = sessionCookieOptions(kind === 'social' ? { maxAge: 60 * 60 } : {});
+  const cookieMaxAge = maxAge ?? (kind === 'social' ? 60 * 60 : undefined);
+  const expiresAt =
+    kind === 'application' && cookieMaxAge !== undefined
+      ? startedAt + cookieMaxAge * 1000
+      : undefined;
+  const { name, maxAge: configuredMaxAge } = sessionCookieOptions(
+    cookieMaxAge === undefined ? {} : { maxAge: cookieMaxAge }
+  );
   return [
-    `${name}=${encodeSession(kind, startedAt)}`,
+    `${name}=${encodeSession(kind, startedAt, expiresAt)}`,
     'Path=/',
     'HttpOnly',
     'SameSite=Lax',
     ...(process.env.NODE_ENV === 'production' ? ['Secure'] : []),
-    ...(maxAge ? [`Max-Age=${maxAge}`] : []),
+    ...(configuredMaxAge ? [`Max-Age=${configuredMaxAge}`] : []),
   ].join('; ');
 }
 

@@ -49,7 +49,6 @@ vi.mock('sonner', () => ({
 
 vi.mock('@/lib/queryHistoryClient', () => ({
   saveQueryHistoryEntry: vi.fn().mockResolvedValue(null),
-  updateQueryHistoryEmbedding: vi.fn().mockResolvedValue(undefined),
 }));
 
 const MYBATIS_XML = `<select id="findOrders">
@@ -167,7 +166,9 @@ describe('Query Input workflow hierarchy (specs/008-query-input-ux T010 / US1)',
     const t = await renderPage();
 
     fireEvent.click(screen.getByRole('button', { name: t.loadSample }));
-    await waitFor(() => expect(useAppStore.getState().unifiedSql).toContain('WITH monthly_revenue'));
+    await waitFor(() =>
+      expect(useAppStore.getState().unifiedSql).toContain('WITH monthly_revenue')
+    );
 
     fireEvent.click(screen.getByRole('button', { name: t.clearButton }));
     await waitFor(() => expect(useAppStore.getState().unifiedSql).toBe(''));

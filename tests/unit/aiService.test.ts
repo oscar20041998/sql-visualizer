@@ -11,6 +11,7 @@ import { DEFAULT_AI_CONFIG } from '@/lib/store';
 import { DEFAULT_CHAT_MODELS, RETIRED_GEMINI_MODELS } from '@/lib/ai/aiProviders';
 import type { AIModelConfig } from '@/lib/store';
 import type { AnalysisResult } from '@/lib/sql/sqlAnalyzer';
+import { getApiActivity } from '@/lib/apiActivity';
 
 /**
  * The provider's credential must travel in the header that provider documents. The regression these
@@ -95,6 +96,23 @@ describe('OpenAI-compatible streaming', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('data: {invalid}\n\n')));
     await expect(streamWithAI(DEFAULT_AI_CONFIG, { prompt: 'test' }, () => {}))
       .rejects.toThrow('invalid stream frame');
+  });
+
+  it('releases activity when an invalid frame interrupts an unfinished stream', async () => {
+    let cancelled = false;
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('data: {invalid}\n\n'));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(stream)));
+    await expect(streamWithAI(DEFAULT_AI_CONFIG, { prompt: 'test' }, () => {}))
+      .rejects.toThrow('invalid stream frame');
+    expect(cancelled).toBe(true);
+    expect(getApiActivity().pending).toBe(0);
   });
 });
 

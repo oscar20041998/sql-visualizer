@@ -7,6 +7,7 @@
  * - `guest` is always issued — it grants the least, so granting it freely costs nothing.
  * - `demo` requires the shared admin password, compared here against server-held state.
  * - `social` requires a provider access token that is checked against Google/Microsoft.
+ * - `application` requires a JWT accepted by Java GET /api/user/profile.
  *
  * Without those checks a signed cookie would be worthless: a caller could simply ask for `demo` and
  * receive a validly-signed demo session. The signature proves the server issued the value; the
@@ -21,6 +22,7 @@ import {
   buildSessionCookieValue,
   type SessionKind,
 } from '@/lib/sessionCookie';
+import { proxyBackendApi } from '@/lib/backendApi';
 import { createLogger } from '@/lib/logging/logger';
 
 const logger = createLogger('session-guard');
@@ -31,7 +33,28 @@ function expectedDemoPassword(): string {
 }
 
 function isSessionKind(value: unknown): value is Exclude<SessionKind, 'none'> {
-  return value === 'guest' || value === 'demo' || value === 'social';
+  return value === 'guest' || value === 'demo' || value === 'social' || value === 'application';
+}
+
+function getApplicationTokenMaxAge(token: string): number {
+  const payloadSegment = token.split('.')[1];
+  if (!payloadSegment) return 60 * 60;
+
+  try {
+    const payload: unknown = JSON.parse(Buffer.from(payloadSegment, 'base64url').toString('utf8'));
+    if (
+      typeof payload === 'object' &&
+      payload !== null &&
+      'exp' in payload &&
+      typeof payload.exp === 'number' &&
+      Number.isFinite(payload.exp)
+    ) {
+      return Math.floor(payload.exp - Date.now() / 1000);
+    }
+  } catch {
+    // The backend verifies the token; the one-hour cap is used only when it has no readable expiry.
+  }
+  return 60 * 60;
 }
 
 /** Constant-time string comparison, so the password cannot be recovered byte by byte. */
@@ -107,10 +130,56 @@ export async function POST(request: Request): Promise<Response> {
     }
   }
 
+  let applicationMaxAge: number | undefined;
+  if (kind === 'application') {
+    const token = typeof body.token === 'string' ? body.token.trim() : '';
+    if (!token) {
+      logger.warn('refused (missing-application-token) requested=application');
+      const response = Response.json(
+        { error: 'Application session could not be verified.', code: 'SESSION_INVALID' },
+        { status: 401 }
+      );
+      response.headers.append('set-cookie', buildClearedSessionCookieValue());
+      return response;
+    }
+
+    const profileRequest = new Request(request.url, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    const profileResponse = await proxyBackendApi(profileRequest, 'user/profile', 'GET');
+    if (!profileResponse.ok) {
+      logger.warn(
+        `refused (unverified-application-token) status=${profileResponse.status} requested=application`
+      );
+      const unavailable = profileResponse.status >= 500;
+      const response = Response.json(
+        {
+          error: unavailable
+            ? 'Application session verification is unavailable.'
+            : 'Application session could not be verified.',
+          code: unavailable ? 'SESSION_VERIFICATION_UNAVAILABLE' : 'SESSION_INVALID',
+        },
+        { status: unavailable ? 503 : 401 }
+      );
+      response.headers.append('set-cookie', buildClearedSessionCookieValue());
+      return response;
+    }
+
+    applicationMaxAge = getApplicationTokenMaxAge(token);
+    if (applicationMaxAge <= 0) {
+      const response = Response.json(
+        { error: 'Application session has expired.', code: 'SESSION_INVALID' },
+        { status: 401 }
+      );
+      response.headers.append('set-cookie', buildClearedSessionCookieValue());
+      return response;
+    }
+  }
+
   // A server-supplied start time, so the caller cannot pin a session to a far-future timestamp.
   const startedAt = Date.now();
   const headers = new Headers({ 'content-type': 'application/json' });
-  headers.append('set-cookie', buildSessionCookieValue(kind, startedAt));
+  headers.append('set-cookie', buildSessionCookieValue(kind, startedAt, applicationMaxAge));
   return new Response(JSON.stringify({ ok: true, kind }), { status: 200, headers });
 }
 

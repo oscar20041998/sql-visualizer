@@ -55,28 +55,68 @@ Response `201 Created`:
 
 ```json
 {
-  "user": {
-    "id": "uuid",
-    "username": "analyst",
-    "email": "a@example.com",
-    "displayName": "analyst",
-    "avatarUrl": null
-  },
-  "accessToken": "jwt",
-  "refreshToken": "opaque-token",
-  "expiresIn": 900
+  "userId": "uuid",
+  "message": "User registered successfully"
 }
 ```
 
-### `POST /auth/login` and `POST /auth/refresh`
+### `POST /auth/login`
 
-Login request: `{ "email": string, "password": string }`. Refresh request: `{ "refreshToken": string }`. Both return the same `200 OK` token payload shown above. Refresh tokens are rotated; a replayed or revoked token returns `401`.
+Request: `{ "email": string, "password": string }`.
+
+Response `200 OK`:
+
+```json
+{
+  "token": "jwt",
+  "refreshToken": "opaque-token",
+  "lastLoginAt": "2026-09-01T12:34:56Z"
+}
+```
+
+### `POST /auth/oauth`
+
+Request: `{ "provider": "google"|"microsoft", "idToken": string }`. The backend verifies the provider ID token and returns the same application-token response as email login. A `401` means the provider token could not be verified; `409` means the identity conflicts with an existing account and requires explicit account linking. Matching email addresses must never cause automatic account merging.
+
+The frontend sends the OAuth exchange directly to `${NEXT_PUBLIC_API_BASE_URL}/auth/oauth`. For local development, configure `NEXT_PUBLIC_API_BASE_URL=http://localhost:8080/api`. Since the browser app runs on `http://localhost:4028`, the backend must allow that origin for CORS preflight and `POST` requests with `Content-Type: application/json`.
+
+### `POST /auth/refresh`
+
+Refresh request: `{ "refreshToken": string }`, without an access token in the request or
+authorization header. Response:
+
+```json
+{
+  "accessToken": "new-jwt",
+  "token": "new-jwt",
+  "refreshToken": "rotated-refresh-token",
+  "expiresIn": 3600,
+  "tokenType": "Bearer"
+}
+```
+
+The frontend displays the access token's remaining lifetime when it can read the JWT `exp`.
+At expiry, it uses the stored refresh token once, replaces both tokens and renews the AI session
+cookie. A failed refresh signs the user out. Automatic rotation uses browser Web Locks to prevent
+concurrent refreshes across tabs; if unavailable, the user must sign in again when the token expires.
+Refresh tokens are rotated; a replayed or revoked token returns `401`.
 
 ## Profile and Preferences
 
 ### `GET /user/profile` and `PATCH /user/profile`
 
-`GET` returns the `user` object from registration without tokens. `PATCH` accepts either or both `{ "displayName": string(1..100), "avatarUrl": uri|null }` and returns the updated profile.
+`GET` returns the user profile without tokens, including `lastLoginAt` as an ISO-8601 UTC timestamp or `null` when no login has been recorded. `PATCH` accepts either or both `{ "displayName": string(1..100), "avatarUrl": uri|null }` and returns the updated profile. `lastLoginAt` is server-managed: clients must not submit or update it.
+
+```json
+{
+  "id": "uuid",
+  "username": "analyst",
+  "email": "a@example.com",
+  "displayName": "analyst",
+  "avatarUrl": null,
+  "lastLoginAt": "2026-09-01T12:34:56Z"
+}
+```
 
 ### `GET /user/settings` and `PATCH /user/settings`
 
@@ -99,20 +139,38 @@ Response and partial-update request shape:
       "ollama": "http://localhost:11434",
       "openai": "https://api.openai.com",
       "anthropic": "https://api.anthropic.com",
-      "gemini": "https://generativelanguage.googleapis.com"
+      "gemini": "https://generativelanguage.googleapis.com",
+      "aiportal": ""
     },
     "ollamaModel": "qwen2.5-coder:3b",
     "modelId": "gpt-4o",
     "temperature": 0.1,
     "systemPrompt": "You are a SQL expert assistant.",
-    "contextTokens": { "ollama": 8192, "openai": 8192, "anthropic": 8192, "gemini": 8192 },
-    "maxOutputTokens": { "ollama": 1200, "openai": 1200, "anthropic": 1200, "gemini": 1200 },
-    "batchConcurrency": 2
+    "contextTokens": {
+      "ollama": 8192,
+      "openai": 8192,
+      "anthropic": 8192,
+      "gemini": 8192,
+      "aiportal": 8192
+    },
+    "maxOutputTokens": {
+      "ollama": 1200,
+      "openai": 1200,
+      "anthropic": 1200,
+      "gemini": 1200,
+      "aiportal": 1200
+    },
+    "batchConcurrency": 2,
+    "speechVoiceGender": "female"
   }
 }
 ```
 
-Enums: `theme` is `light|dark`; `locale` is `en|vi`; `graphLayout` is `dagre|force|grid`; `nodeSpacing` is `compact|normal|spacious`; `edgeStyle` is `smooth|straight|step`; `provider` is `ollama|openai|anthropic|gemini`. `temperature` is $0 \le x \le 2$; `batchConcurrency` is $1 \le n \le 10$. Provider API keys are never accepted or returned.
+Enums: `theme` is `light|dark`; `locale` is `en|vi`; `graphLayout` is `dagre|force|grid`; `nodeSpacing` is `compact|normal|spacious`; `edgeStyle` is `smooth|straight|step`; `provider` is `ollama|openai|anthropic|gemini|aiportal`; `speechVoiceGender` is `male|female` when present. `temperature` is $0 \le x \le 2$; `batchConcurrency` is $1 \le n \le 10$. Provider API keys are never accepted or returned.
+
+### `POST /user/auth-identities`
+
+Requires the current application's bearer JWT. Request: `{ "provider": "google"|"microsoft", "idToken": string }`. The provider ID token is used only to verify and link the identity to the authenticated account; the application session remains unchanged. Success returns `{ "provider": string, "linked": true }`. A `409` with code `OAUTH_IDENTITY_ALREADY_LINKED` means the provider identity belongs to another account. The backend does not yet expose an identity-list or unlink endpoint, so the frontend does not show persistent linked status or offer unlinking.
 
 ## SQL Analysis
 
@@ -133,6 +191,11 @@ Request:
 Response `200 OK`: `AnalysisResultDto`. Its exact nested DTO schema is maintained in [README.md](README.md). Parse errors return `422 SQL_PARSE_ERROR`; parser availability or internal analysis errors return `503` or `500`, never a partial result.
 
 ## Query History
+
+The browser calls `${NEXT_PUBLIC_API_BASE_URL}/history` directly with the existing application
+JWT. For local development set `NEXT_PUBLIC_API_BASE_URL=http://localhost:8080/api`. The backend
+must allow the frontend origin (for example `http://localhost:4028`) and the `Authorization`
+header in its CORS policy.
 
 ### `POST /history`
 

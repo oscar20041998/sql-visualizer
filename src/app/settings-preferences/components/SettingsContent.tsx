@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Settings,
   Palette,
@@ -14,8 +14,10 @@ import {
   RotateCcw,
   ChevronDown,
   ShieldCheck,
+  UserRound,
 } from 'lucide-react';
 import ModelCombobox from './ModelCombobox';
+import UserProfileSettings from './UserProfileSettings';
 import { toast } from 'sonner';
 import { useAppStore, type AppSettings, type AIModelConfig, DEFAULT_SETTINGS } from '@/lib/store';
 import {
@@ -33,8 +35,26 @@ import { DEFAULT_SPEECH_GENDER } from '@/lib/ai/aiSpeech';
 import LockedFeatureNotice from '@/components/ui/LockedFeatureNotice';
 import { isCapabilityLockedForGuest, useCapabilityLock } from '@/lib/useCapabilityLock';
 import { getT } from '@/lib/i18n';
+import { trackedFetch } from '@/lib/apiActivity';
 import type { SqlDialect } from '@/lib/sql/sqlAnalyzer';
 import Icon from '@/components/ui/AppIcon';
+import {
+  APPLICATION_AUTH_STORAGE_KEY,
+  APPLICATION_SESSION_UPDATED_EVENT,
+  getApplicationAuthSession,
+  SESSION_IDENTITY_CHANGED_EVENT,
+} from '@/lib/demoAuth';
+import {
+  getUserProfile,
+  getUserSettings,
+  linkUserAuthIdentity,
+  patchUserProfile,
+  patchUserSettings,
+  USER_PROFILE_UPDATED_EVENT,
+  type AuthIdentityProvider,
+  type UserProfileLoadState,
+  type UserProfilePatch,
+} from '@/lib/userAccountApi';
 
 function Toggle({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
   return (
@@ -133,6 +153,7 @@ function SelectDropdown<T extends string>({
 }
 
 const SETTINGS_CATEGORIES = [
+  { key: 'account', icon: UserRound },
   { key: 'appearance', icon: Palette },
   { key: 'language', icon: Globe },
   { key: 'analysis', icon: Database },
@@ -245,8 +266,15 @@ const MAX_OUTPUT_TOKEN_PRESETS = [128, 256, 512, 1024, 1200, 2048, 4096, 8192, 1
 export default function SettingsContent() {
   const { settings, updateSettings } = useAppStore();
   const t = getT(settings.locale);
+  const [accountLoadStatus, setAccountLoadStatus] = useState<
+    'checking' | 'loading' | 'ready' | 'error'
+  >('checking');
+  const [applicationToken, setApplicationToken] = useState<string | null>(null);
+  const [profileState, setProfileState] = useState<UserProfileLoadState>({ status: 'loading' });
+  const [accountLoadAttempt, setAccountLoadAttempt] = useState(0);
+  const settingsPatchQueue = useRef<Promise<void>>(Promise.resolve());
   const [activeCategory, setActiveCategory] = useState<
-    'appearance' | 'language' | 'analysis' | 'graph' | 'ai'
+    'account' | 'appearance' | 'language' | 'analysis' | 'graph' | 'ai'
   >('appearance');
 
   const savedAiConfig = settings.aiConfig ?? DEFAULT_SETTINGS.aiConfig;
@@ -266,6 +294,75 @@ export default function SettingsContent() {
   const [modelLoadError, setModelLoadError] = useState('');
   const [modelLoadAttempt, setModelLoadAttempt] = useState(0);
 
+  useEffect(() => {
+    let profileController: AbortController | null = null;
+    let settingsController: AbortController | null = null;
+
+    const loadAccountData = () => {
+      profileController?.abort();
+      settingsController?.abort();
+      const session = getApplicationAuthSession();
+      const sessionToken = session?.token ?? null;
+
+      if (!session) {
+        setApplicationToken(null);
+        setProfileState({ status: 'empty' });
+        setAccountLoadStatus('ready');
+        return;
+      }
+
+      setApplicationToken(session.token);
+      setProfileState({ status: 'loading' });
+      setAccountLoadStatus('loading');
+      const currentProfileController = new AbortController();
+      const currentSettingsController = new AbortController();
+      profileController = currentProfileController;
+      settingsController = currentSettingsController;
+
+      void getUserProfile(session.token, currentProfileController.signal)
+        .then((profile) => {
+          if (currentProfileController.signal.aborted) return;
+          setProfileState({
+            status: 'loaded',
+            profile:
+              profile.lastLoginAt === undefined
+                ? { ...profile, lastLoginAt: session.lastLoginAt }
+                : profile,
+          });
+        })
+        .catch(() => {
+          if (!currentProfileController.signal.aborted) setProfileState({ status: 'error' });
+        });
+
+      void getUserSettings(session.token, currentSettingsController.signal)
+        .then((accountSettings) => {
+          if (currentSettingsController.signal.aborted) return;
+          updateSettings(accountSettings);
+          setAiDraft(accountSettings.aiConfig);
+          setAccountLoadStatus('ready');
+        })
+        .catch(() => {
+          if (!currentSettingsController.signal.aborted) setAccountLoadStatus('error');
+        });
+    };
+
+    loadAccountData();
+    const updateToken = () => setApplicationToken(getApplicationAuthSession()?.token ?? null);
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === APPLICATION_AUTH_STORAGE_KEY || event.key === null) updateToken();
+    };
+    window.addEventListener(SESSION_IDENTITY_CHANGED_EVENT, loadAccountData);
+    window.addEventListener(APPLICATION_SESSION_UPDATED_EVENT, updateToken);
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      profileController?.abort();
+      settingsController?.abort();
+      window.removeEventListener(SESSION_IDENTITY_CHANGED_EVENT, loadAccountData);
+      window.removeEventListener(APPLICATION_SESSION_UPDATED_EVENT, updateToken);
+      window.removeEventListener('storage', handleStorage);
+    };
+  }, [accountLoadAttempt, updateSettings]);
+
   // Re-sync when the stored config changes from elsewhere (Reset to defaults, another tab).
   useEffect(() => {
     setAiDraft(savedAiConfig);
@@ -275,14 +372,22 @@ export default function SettingsContent() {
   // with a provider error the user cannot act on. Repair the stored value once on read so an
   // existing profile recovers without a manual re-pick.
   useEffect(() => {
+    if (accountLoadStatus !== 'ready') return;
     const storedModel = savedAiConfig.modelId;
     if (
       savedAiConfig.provider === 'gemini' &&
       RETIRED_GEMINI_MODELS.some((pattern) => pattern.test(storedModel))
     ) {
-      updateSettings({ aiConfig: { ...savedAiConfig, modelId: DEFAULT_CHAT_MODELS.gemini } });
+      const repairedConfig = { ...savedAiConfig, modelId: DEFAULT_CHAT_MODELS.gemini };
+      if (applicationToken) {
+        void patchUserSettings(applicationToken, { aiConfig: repairedConfig })
+          .then((accountSettings) => updateSettings(accountSettings))
+          .catch(() => toast.error(t.settingsSaveFailed));
+      } else {
+        updateSettings({ aiConfig: repairedConfig });
+      }
     }
-  }, [savedAiConfig, updateSettings]);
+  }, [accountLoadStatus, applicationToken, savedAiConfig, t.settingsSaveFailed, updateSettings]);
 
   useEffect(() => {
     if (activeCategory !== 'ai') return;
@@ -309,7 +414,7 @@ export default function SettingsContent() {
     setIsLoadingModels(true);
 
     const timeoutId = window.setTimeout(() => {
-      fetch('/api/ai/models', {
+      trackedFetch('/api/ai/models', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -405,8 +510,35 @@ export default function SettingsContent() {
     return '';
   }, [aiDraft, t]);
 
-  const update = <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => {
-    updateSettings({ [key]: value });
+  const enqueueSettingsPatch = (patch: Partial<AppSettings>): Promise<AppSettings> => {
+    if (!applicationToken) {
+      return Promise.reject(new Error('An application session is required to save settings.'));
+    }
+
+    const request = settingsPatchQueue.current.then(() =>
+      patchUserSettings(applicationToken, patch)
+    );
+    settingsPatchQueue.current = request.then(
+      () => undefined,
+      () => undefined
+    );
+    return request;
+  };
+
+  const update = async <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => {
+    const patch: Partial<AppSettings> = { [key]: value };
+    if (applicationToken) {
+      try {
+        const accountSettings = await enqueueSettingsPatch(patch);
+        updateSettings(accountSettings);
+        toast.success(t.saved, { duration: 1500 });
+      } catch {
+        toast.error(t.settingsSaveFailed);
+      }
+      return;
+    }
+
+    updateSettings(patch);
     toast.success(t.saved, { duration: 1500 });
   };
 
@@ -427,7 +559,19 @@ export default function SettingsContent() {
     setAiDraft((prev) => ({ ...prev, [key]: { ...prev[key], [provider]: value } }));
   };
 
-  const saveAiConfig = () => {
+  const saveAiConfig = async () => {
+    if (applicationToken) {
+      try {
+        const accountSettings = await enqueueSettingsPatch({ aiConfig: aiDraft });
+        updateSettings(accountSettings);
+        setAiDraft(accountSettings.aiConfig);
+        toast.success(t.aiConfigSaved, { duration: 1500 });
+      } catch {
+        toast.error(t.settingsSaveFailed);
+      }
+      return;
+    }
+
     updateSettings({ aiConfig: aiDraft });
     toast.success(t.aiConfigSaved, { duration: 1500 });
   };
@@ -437,13 +581,67 @@ export default function SettingsContent() {
     toast.info(t.aiConfigDiscarded, { duration: 1500 });
   };
 
-  const resetDefaults = () => {
-    updateSettings(DEFAULT_SETTINGS);
-    setAiDraft(DEFAULT_SETTINGS.aiConfig);
+  const resetDefaults = async () => {
+    let updatedSettings = DEFAULT_SETTINGS;
+    if (applicationToken) {
+      try {
+        updatedSettings = await enqueueSettingsPatch(DEFAULT_SETTINGS);
+      } catch {
+        toast.error(t.settingsSaveFailed);
+        return;
+      }
+    }
+    updateSettings(updatedSettings);
+    setAiDraft(updatedSettings.aiConfig);
     toast.success(t.resetSettingsSuccess, { duration: 1500 });
   };
 
+  const retryProfile = () => setAccountLoadAttempt((attempt) => attempt + 1);
+
+  const saveProfile = async (patch: UserProfilePatch) => {
+    if (!applicationToken) {
+      throw new Error('An application session is required to update the profile.');
+    }
+    const updatedProfile = await patchUserProfile(applicationToken, patch);
+    setProfileState((current) => {
+      return {
+        status: 'loaded',
+        profile: {
+          ...updatedProfile,
+          ...(updatedProfile.lastLoginAt === undefined && current.status === 'loaded'
+            ? { lastLoginAt: current.profile.lastLoginAt }
+            : {}),
+          ...(updatedProfile.linkedProviders === undefined && current.status === 'loaded'
+            ? { linkedProviders: current.profile.linkedProviders }
+            : {}),
+        },
+      };
+    });
+    window.dispatchEvent(new Event(USER_PROFILE_UPDATED_EVENT));
+  };
+
+  const linkAuthIdentity = async (provider: AuthIdentityProvider, idToken: string) => {
+    if (!applicationToken) {
+      throw new Error('An application session is required to link an identity.');
+    }
+    await linkUserAuthIdentity(applicationToken, provider, idToken);
+    setProfileState((current) => {
+      if (current.status !== 'loaded') return current;
+      const linkedProviders = current.profile.linkedProviders ?? [];
+      return {
+        status: 'loaded',
+        profile: {
+          ...current.profile,
+          linkedProviders: linkedProviders.includes(provider)
+            ? linkedProviders
+            : [...linkedProviders, provider],
+        },
+      };
+    });
+  };
+
   const categoryLabels: Record<string, string> = {
+    account: t.settingsAccount,
     appearance: t.settingsAppearance,
     language: t.settingsLanguage,
     analysis: t.settingsAnalysis,
@@ -520,24 +718,55 @@ export default function SettingsContent() {
     .sort((a, b) => a - b)
     .map((value) => ({ value: String(value), label: formatTokenCount(value) }));
 
+  if (accountLoadStatus === 'checking' || accountLoadStatus === 'loading') {
+    return (
+      <div className="mx-auto max-w-screen-2xl px-4 py-10 sm:px-6 lg:px-8" aria-busy="true">
+        <p className="text-sm text-muted-foreground" role="status">
+          {t.settingsLoadingFromAccount}
+        </p>
+      </div>
+    );
+  }
+
+  if (accountLoadStatus === 'error') {
+    return (
+      <div className="mx-auto max-w-screen-2xl px-4 py-10 sm:px-6 lg:px-8">
+        <p className="mb-4 text-sm text-destructive" role="alert">
+          {t.settingsLoadFailed}
+        </p>
+        <button
+          type="button"
+          onClick={retryProfile}
+          className="inline-flex min-h-11 items-center rounded-md border border-border bg-card px-4 py-2 text-sm font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+        >
+          {t.settingsProfileRetry}
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className="mx-auto max-w-screen-2xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8 xl:px-10">
       {/* Header */}
       <header className="floating-header mb-4 flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
         <div className="min-w-0">
           <h1 className="flex items-center gap-3 text-page-title text-foreground">
-            <span className="floating-header-icon"><Settings size={20} aria-hidden /></span>
+            <span className="floating-header-icon">
+              <Settings size={20} aria-hidden />
+            </span>
             {t.settingsTitle}
           </h1>
           <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{t.settingsSubtitle}</p>
         </div>
-        <button
-          onClick={resetDefaults}
-          className="flex min-h-11 items-center gap-2 rounded-md border border-border bg-card px-3 py-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-        >
-          <RotateCcw size={13} />
-          {t.resetDefaults}
-        </button>
+        {activeCategory !== 'account' && (
+          <button
+            onClick={resetDefaults}
+            className="flex min-h-11 items-center gap-2 rounded-md border border-border bg-card px-3 py-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+          >
+            <RotateCcw size={13} />
+            {t.resetDefaults}
+          </button>
+        )}
       </header>
 
       <div className="flex flex-col gap-5 lg:flex-row lg:gap-6">
@@ -548,7 +777,7 @@ export default function SettingsContent() {
               <button
                 key={`settings-cat-${key}`}
                 onClick={() => setActiveCategory(key)}
-                className={`flex min-h-11 items-center gap-3 rounded-md px-3 py-2.5 text-left text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background lg:w-full ${
+                className={`flex min-h-11 items-center gap-3 rounded-md px-3 py-2.5 text-left text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background active:opacity-80 lg:w-full ${
                   activeCategory === key
                     ? 'bg-primary/10 text-primary'
                     : 'text-muted-foreground hover:bg-muted hover:text-foreground'
@@ -580,6 +809,16 @@ export default function SettingsContent() {
               )}
             </div>
             <div className="px-4 sm:px-6">
+              {activeCategory === 'account' && (
+                <UserProfileSettings
+                  locale={settings.locale}
+                  profileState={profileState}
+                  onRetry={retryProfile}
+                  onSave={saveProfile}
+                  onLinkIdentity={linkAuthIdentity}
+                />
+              )}
+
               {/* Appearance */}
               {activeCategory === 'appearance' && (
                 <div>
@@ -789,7 +1028,10 @@ export default function SettingsContent() {
                             {isLoadingModels && <span aria-live="polite">{t.aiModelsLoading}</span>}
                             {!isLoadingModels && modelLoadError && (
                               <>
-                                <span className="min-w-0 break-words text-rose-500" title={modelLoadError}>
+                                <span
+                                  className="min-w-0 break-words text-rose-500"
+                                  title={modelLoadError}
+                                >
                                   {modelLoadError}
                                 </span>
                                 <button

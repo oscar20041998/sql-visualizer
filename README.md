@@ -35,7 +35,7 @@ A comprehensive SQL analysis and visualization tool built with Next.js 15, React
 
 ### Authentication
 
-- **Login / Register** - Demo credential gate (`admin` / `1234@`) plus Google/Microsoft sign-in buttons on the landing page before the query workspace is accessible. Setup guide: [Optional: Google and Microsoft Social Login](#optional-google-and-microsoft-social-login)
+- **Login / Register** - Email/password login and account registration use the backend auth APIs. Google/Microsoft buttons remain visible, but cannot sign users into the backend until an official OAuth verification/JWT API is provided.
 - **Guest Access (in progress)** - A "continue without an account" path that admits a visitor as an anonymous guest for evaluation. Guests get every non-AI capability: SQL parsing and formatting, the relationship graph, complexity scoring, the metrics dashboard, CTE analysis, and all exports. **AI-backed features are reserved for signed-in users** — including ones that would run against a locally configured model, since `ollama` is the default provider and an exception for it would leave nearly every AI feature open. The only AI path left open is the format-error explain/fix, which is hard-wired to run locally and therefore costs the operator nothing. Spec: [`specs/013-guest-access-mode/`](./specs/013-guest-access-mode/). **Not yet shipped** — see the status note below.
 
 > **Guest access status:** in development (1 of 74 tracked behaviors implemented). The server-side
@@ -248,15 +248,17 @@ npm run build:database-knowledge-index
 
 This command requires Ollama to be running and the local `src/lib/ai/document_chunks.json` source dump to be available. It re-embeds about 82,000 manual excerpts with `all-minilm`, then writes a local binary index under `src/lib/ai/data/`. The index is intentionally git-ignored and takes roughly 20-30 minutes to build; rerun it only when the source dump or embedding model changes.
 
-### Optional: Google and Microsoft Social Login
+### Google and Microsoft sign-in status
 
-The sign-in page can authenticate users with a real Google or Microsoft account. The flow runs entirely
-in the browser as an OAuth 2.0 implicit flow (`response_type=token`): the button opens the provider's
-consent screen in a popup, `/oauth/callback` relays the result back to the sign-in page, and the server
-verifies the returned access token before issuing the session cookie. Only a public client ID is needed —
-no backend OAuth client and no client secret.
+The Google and Microsoft buttons and callback UI remain in place, but OAuth sign-in is currently
+blocked: the backend does not yet expose an official endpoint that verifies a provider token and
+issues this application's JWT. Completing provider consent does not sign the user into the
+application. Do not treat a Google/Microsoft access or ID token as the application's JWT, and do not
+send a provider email or client-generated login time as a workaround. Add backend OAuth verification
+and JWT issuance before enabling this integration.
 
-Add the client IDs you want to enable to `.env.local`:
+Client IDs can still enable the provider consent UI through `.env.local`, but configuring them does
+not enable application sign-in until the backend integration above exists:
 
 ```env
 NEXT_PUBLIC_GOOGLE_CLIENT_ID=your-google-client-id.apps.googleusercontent.com
@@ -299,15 +301,13 @@ including the query instead.
 5. Skip **Certificates & secrets** — this flow uses no client secret. Copy the **Application (client) ID**
    into `NEXT_PUBLIC_MICROSOFT_CLIENT_ID`.
 
-**Finish and verify**
+**Current behavior**
 
 1. Restart the dev server after editing `.env.local`: `NEXT_PUBLIC_*` values are inlined when Next.js
-   starts, so otherwise the buttons keep reading the old values.
-2. Sign out, click **Google** or **Microsoft**, and approve the consent screen in the popup. Popups must
-   be allowed for the app origin (otherwise the button reports `Allow Popups to continue signing in.`).
-3. Expected result: the success toast `Signed in via Google as <name>.` and a redirect to `/query-input`.
-   Cancelling the consent screen shows `Authentication cancelled or rejected by the provider.`
-4. For a deployed instance, register its real origin as an additional entry in both consoles, e.g.
+   starts.
+2. The popup may complete provider consent, but the app reports that backend OAuth integration is
+   unavailable and does not create an authenticated application session.
+3. For a future integration, register the deployed origin in both consoles, e.g.
    `https://your-domain/oauth/callback`.
 
 ## 📁 Project Structure

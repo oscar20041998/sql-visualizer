@@ -7,6 +7,7 @@ import type { SessionObject } from './sql/objectIntelligenceDependencies';
 import type { Locale } from './i18n';
 import type { DocSource } from './ai/aiService';
 import {
+  APPLICATION_AUTH_STORAGE_KEY,
   currentSessionOwner,
   DEMO_AUTH_STORAGE_KEY,
   GUEST_AUTH_STORAGE_KEY,
@@ -69,8 +70,7 @@ export interface AppSettings {
   aiConfig: AIModelConfig;
 }
 
-/** One saved query, kept for the history panel's semantic search. Persisted server-side via
- * /api/history (an Excel workbook on disk), not in this store — see src/lib/queryHistory.ts. */
+/** One history entry returned by the backend; query history is not persisted in this store. */
 export type { QueryHistoryEntry } from './queryHistory';
 
 /** One exchange in the floating AI Assistant's (GlobalChat/DocsConsultantChat) conversation. */
@@ -113,7 +113,13 @@ interface AppState {
   analysisError: string | null;
   /** Target path for an in-progress client-side route change. Never persisted. */
   navigationTarget: string | null;
-  inputMode: 'sql' | 'mybatis' | 'import-xml' | 'smart-editor' | 'code-generator' | 'database-object';
+  inputMode:
+    | 'sql'
+    | 'mybatis'
+    | 'import-xml'
+    | 'smart-editor'
+    | 'code-generator'
+    | 'database-object';
   previousQueryInputMode: Exclude<AppState['inputMode'], 'database-object'>;
   selectedNodeId: string | null;
   /** Set by "go to line" links on the Metrics Dashboard; consumed once by the Smart SQL Editor
@@ -240,7 +246,7 @@ export const useAppStore = create<AppState>()(
       setDialect: (d) => set({ dialect: d }),
       setRawSql: (s) => set({ rawSql: s }),
       setUnifiedSql: (s, owner) => set({ unifiedSql: s, unifiedSqlOwner: owner }),
-      setObjectSql: (s, owner) => set({ objectSql: s, objectSqlOwner: s ? owner ?? null : null }),
+      setObjectSql: (s, owner) => set({ objectSql: s, objectSqlOwner: s ? (owner ?? null) : null }),
       setObjectSessionObjects: (objects, owner) =>
         set({ objectSessionObjects: objects, objectSessionOwner: objects.length ? owner : null }),
       setObjectAiConsent: (consent) => set({ objectAiConsent: consent }),
@@ -397,6 +403,7 @@ if (typeof window !== 'undefined') {
   window.addEventListener('storage', (event) => {
     if (
       event.key === GUEST_AUTH_STORAGE_KEY ||
+      event.key === APPLICATION_AUTH_STORAGE_KEY ||
       event.key === SOCIAL_AUTH_STORAGE_KEY ||
       event.key === DEMO_AUTH_STORAGE_KEY ||
       event.key === null

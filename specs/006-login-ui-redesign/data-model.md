@@ -59,7 +59,7 @@ Source: `src/lib/demoAuth.ts` (R6). `type AuthUIState = 'idle' | 'authenticating
 | Type | `'login' \| 'register'` |
 | Initial value | `'login'` |
 | Transitions | Toggled by the two tabs only |
-| Effect on behaviour | `login` submits the admin credential check; `register` shows the informational "registration unavailable" toast and performs no mutation |
+| Effect on behaviour | `login` submits email/password credentials; `register` posts username, email, and password to `/api/auth/register`; HTTP 201 returns to the login tab without creating an authenticated session |
 | Persistence | None — resets on reload |
 
 ### View-state: `showPassword`

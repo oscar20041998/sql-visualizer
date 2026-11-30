@@ -36,7 +36,7 @@ This project exposes no public API for this feature; the interface it exposes is
 | Password field | Required; masked by default; `autocomplete="current-password"` | default, focus-within |
 | Password visibility toggle | Flips input type between password/text; carries an `aria-label` naming the action | default, hover, focus |
 | Submit (temporary admin) | Validates the existing credentials; on success sets the session and navigates to `/query-input`; on failure shows the existing invalid-credentials message | default, hover, focus |
-| Register submit | Shows the existing "registration unavailable" notice; performs no mutation | default, hover, focus |
+| Register submit | Posts `username`, `email`, and `password` to `/api/auth/register` without Authorization; HTTP 201 returns to login without authenticating | default, hover, focus, loading, error |
 | Google / Microsoft buttons | Start the existing OAuth popup flow; both disabled while `authenticating` | default, hover, focus, disabled, loading |
 | Error region | Visible only in `error` state; `role="alert"`; must not shift layout enough to hide other controls | visible / hidden |
 | Temporary-credentials notice | Always visible; credentials rendered as inline code | static |

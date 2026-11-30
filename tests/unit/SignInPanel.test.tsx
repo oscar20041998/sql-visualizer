@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import SignInPanel from '@/components/auth/SignInPanel';
-import { isDemoAuthenticated } from '@/lib/demoAuth';
-import { resetTestStorage, stubSessionEndpoint } from '../utils/test-setup';
+import { APPLICATION_AUTH_STORAGE_KEY, isDemoAuthenticated } from '@/lib/demoAuth';
+import { resetTestStorage } from '../utils/test-setup';
 
 // jsdom renders outside the App Router context, so the router hook is mocked.
 const pushMock = vi.fn();
@@ -14,6 +14,30 @@ beforeEach(() => {
   resetTestStorage();
   pushMock.mockClear();
 });
+
+function stubApplicationApi(
+  loginPayload: unknown,
+  options: { loginStatus?: number; profileStatus?: number; profilePayload?: unknown } = {}
+) {
+  const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url === '/api/auth/login') {
+      return new Response(JSON.stringify(loginPayload), {
+        status: options.loginStatus ?? 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    if (url === '/api/user/profile') {
+      return new Response(JSON.stringify(options.profilePayload ?? { lastLoginAt: null }), {
+        status: options.profileStatus ?? 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    return new Response(JSON.stringify({ ok: true }), { status: 200 });
+  });
+  globalThis.fetch = fetchMock as typeof fetch;
+  return fetchMock;
+}
 
 describe('SignInPanel (specs/006-login-ui-redesign T016 regression guard)', () => {
   it('renders the login/register tablist with login selected by default', () => {
@@ -27,7 +51,7 @@ describe('SignInPanel (specs/006-login-ui-redesign T016 regression guard)', () =
   it('keeps the login form fields labelled and switches to the register panel on tab click', () => {
     render(<SignInPanel />);
 
-    expect(screen.getByLabelText('Username')).toBeInTheDocument();
+    expect(screen.getByLabelText('Email address')).toHaveAttribute('type', 'email');
     expect(screen.getByLabelText('Password')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('tab', { name: 'Register' }));
@@ -35,6 +59,73 @@ describe('SignInPanel (specs/006-login-ui-redesign T016 regression guard)', () =
     expect(screen.getByRole('tab', { name: 'Register' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByLabelText('Email address')).toBeInTheDocument();
     expect(screen.getByLabelText('Create password')).toBeInTheDocument();
+  });
+
+  it('registers with username, email, and password and returns to login without authenticating', async () => {
+    const fetchMock = stubApplicationApi({}, { loginStatus: 200 });
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, _init?: RequestInit) => {
+      if (String(input) === '/api/auth/register') {
+        return new Response(
+          JSON.stringify({ userId: 'new-user-id', message: 'User registered successfully' }),
+          { status: 201, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      if (String(input) === '/api/session') {
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    });
+    render(<SignInPanel />);
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Register' }));
+    fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'nguyenvana' } });
+    fireEvent.change(screen.getByLabelText('Email address'), {
+      target: { value: 'a@example.com' },
+    });
+    fireEvent.change(screen.getByLabelText('Create password'), {
+      target: { value: 'your-password' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Register account' }));
+
+    await vi.waitFor(() =>
+      expect(screen.getByRole('tab', { name: 'Login' })).toHaveAttribute('aria-selected', 'true')
+    );
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/auth/register',
+      expect.objectContaining({
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          username: 'nguyenvana',
+          email: 'a@example.com',
+          password: 'your-password',
+        }),
+      })
+    );
+    expect(fetchMock.mock.calls[0][1]?.headers).not.toHaveProperty('Authorization');
+    expect(screen.getByLabelText('Email address')).toHaveValue('a@example.com');
+    expect(isDemoAuthenticated()).toBe(false);
+    expect(pushMock).not.toHaveBeenCalled();
+  });
+
+  it('shows an error and stays in the registration tab when registration is not created', async () => {
+    const fetchMock = vi.fn(async () => new Response('{}', { status: 400 }));
+    globalThis.fetch = fetchMock as typeof fetch;
+    render(<SignInPanel />);
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Register' }));
+    fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'nguyenvana' } });
+    fireEvent.change(screen.getByLabelText('Email address'), {
+      target: { value: 'a@example.com' },
+    });
+    fireEvent.change(screen.getByLabelText('Create password'), {
+      target: { value: 'your-password' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Register account' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Unable to create your account.');
+    expect(screen.getByRole('tab', { name: 'Register' })).toHaveAttribute('aria-selected', 'true');
+    expect(isDemoAuthenticated()).toBe(false);
   });
 
   it('toggles password visibility with the labelled eye button', () => {
@@ -53,13 +144,6 @@ describe('SignInPanel (specs/006-login-ui-redesign T016 regression guard)', () =
     );
   });
 
-  it('shows the temporary administrator credentials in the notice', () => {
-    render(<SignInPanel />);
-
-    expect(screen.getByText('admin')).toBeInTheDocument();
-    expect(screen.getByText('1234@')).toBeInTheDocument();
-  });
-
   it('renders the Google and Microsoft brand marks on their sign-in buttons', () => {
     render(<SignInPanel />);
 
@@ -69,74 +153,130 @@ describe('SignInPanel (specs/006-login-ui-redesign T016 regression guard)', () =
 });
 
 describe('SignInPanel interaction states (T029)', () => {
-  // The server now decides whether a credential is valid, so these two cases model its answers
-  // rather than a password comparison that used to live in the browser.
   it('surfaces a visible alert when the server rejects the credentials', async () => {
-    stubSessionEndpoint(false);
+    stubApplicationApi({ error: 'Invalid credentials.' }, { loginStatus: 401 });
     render(<SignInPanel />);
 
-    fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'wrong' } });
+    fireEvent.change(screen.getByLabelText('Email address'), {
+      target: { value: 'wrong@example.com' },
+    });
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'nope' } });
     fireEvent.click(screen.getByRole('button', { name: 'Login' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Use the temporary administrator account to continue.'
+      'The email or password is incorrect.'
     );
     expect(isDemoAuthenticated()).toBe(false);
     expect(pushMock).not.toHaveBeenCalled();
   });
 
-  it('signs in when the server issues a session, and navigates to the workspace', async () => {
-    stubSessionEndpoint(true);
+  it('stores the backend tokens and login time, and navigates to the workspace', async () => {
+    const loginTime = '2026-11-28T07:15:00Z';
+    const fetchMock = stubApplicationApi({
+      token: 'application-jwt',
+      refreshToken: 'application-refresh-token',
+      lastLoginAt: loginTime,
+    });
     render(<SignInPanel />);
 
-    fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'admin' } });
+    fireEvent.change(screen.getByLabelText('Email address'), {
+      target: { value: 'user@example.com' },
+    });
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: '1234@' } });
     fireEvent.click(screen.getByRole('button', { name: 'Login' }));
 
     await vi.waitFor(() => expect(isDemoAuthenticated()).toBe(true));
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/auth/login',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ email: 'user@example.com', password: '1234@' }),
+      })
+    );
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/session',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ kind: 'application', token: 'application-jwt' }),
+      })
+    );
+    expect(JSON.parse(localStorage.getItem(APPLICATION_AUTH_STORAGE_KEY) || '{}')).toEqual({
+      token: 'application-jwt',
+      refreshToken: 'application-refresh-token',
+      lastLoginAt: loginTime,
+    });
+    expect(fetchMock).not.toHaveBeenCalledWith('/api/user/profile', expect.anything());
     expect(pushMock).toHaveBeenCalledWith('/query-input');
   });
 
-  it.each([
-    ['Google', 'NEXT_PUBLIC_GOOGLE_CLIENT_ID'],
-    ['Microsoft', 'NEXT_PUBLIC_MICROSOFT_CLIENT_ID'],
-  ])('shows one system loader and a centered popup for %s sign-in', (provider: string, envName: string) => {
-    vi.useFakeTimers();
-    vi.stubEnv(envName, 'test-client-id');
-    vi.spyOn(window.screen, 'availWidth', 'get').mockReturnValue(1920);
-    vi.spyOn(window.screen, 'availHeight', 'get').mockReturnValue(1080);
-    const popupWindow = { closed: false, focus: vi.fn() };
-    const openSpy = vi
-      .spyOn(window, 'open')
-      .mockReturnValue(popupWindow as unknown as Window);
+  it('preserves a null login time returned by the backend without requesting a profile', async () => {
+    const fetchMock = stubApplicationApi({
+      token: 'application-jwt',
+      refreshToken: 'application-refresh-token',
+      lastLoginAt: null,
+    });
+    render(<SignInPanel />);
 
-    try {
-      render(<SignInPanel />);
-      fireEvent.click(screen.getByRole('button', { name: provider }));
+    fireEvent.change(screen.getByLabelText('Email address'), {
+      target: { value: 'first@example.com' },
+    });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'password' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Login' }));
 
-      expect(screen.getByRole('button', { name: 'Login' })).toBeDisabled();
-      expect(screen.getByRole('button', { name: 'Google' })).toBeDisabled();
-      expect(screen.getByRole('button', { name: 'Microsoft' })).toBeDisabled();
-      expect(screen.getAllByRole('status')).toHaveLength(1);
-      expect(screen.getByRole('status')).toHaveTextContent('Signing in...');
-      expect(screen.getByTestId('google-logo')).toBeInTheDocument();
-      expect(screen.getByTestId('microsoft-logo')).toBeInTheDocument();
-      expect(openSpy).toHaveBeenCalledTimes(1);
-      expect(openSpy.mock.calls[0][2]).toBe('popup,width=600,height=700,left=660,top=190');
+    await vi.waitFor(() => expect(pushMock).toHaveBeenCalledWith('/query-input'));
+    expect(JSON.parse(localStorage.getItem(APPLICATION_AUTH_STORAGE_KEY) || '{}').lastLoginAt).toBe(
+      null
+    );
+    expect(fetchMock).not.toHaveBeenCalledWith('/api/user/profile', expect.anything());
+  });
 
-      popupWindow.closed = true;
-      act(() => vi.advanceTimersByTime(400));
-      expect(screen.queryByRole('status')).not.toBeInTheDocument();
-      expect(screen.getByRole('button', { name: provider })).toBeEnabled();
-      expect(screen.getByRole('alert')).toHaveTextContent('Authentication cancelled');
-    } finally {
-      popupWindow.closed = true;
-      vi.clearAllTimers();
-      vi.useRealTimers();
-      vi.restoreAllMocks();
-      vi.unstubAllEnvs();
-    }
+  it('loads the login time from the authenticated profile when login omits it', async () => {
+    const fetchMock = stubApplicationApi(
+      { token: 'application-jwt', refreshToken: 'application-refresh-token' },
+      { profilePayload: { lastLoginAt: '2026-11-27T18:30:00Z' } }
+    );
+    render(<SignInPanel />);
+
+    fireEvent.change(screen.getByLabelText('Email address'), {
+      target: { value: 'user@example.com' },
+    });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'password' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Login' }));
+
+    await vi.waitFor(() => expect(pushMock).toHaveBeenCalledWith('/query-input'));
+    expect(JSON.parse(localStorage.getItem(APPLICATION_AUTH_STORAGE_KEY) || '{}').lastLoginAt).toBe(
+      '2026-11-27T18:30:00Z'
+    );
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/user/profile',
+      expect.objectContaining({ headers: { Authorization: 'Bearer application-jwt' } })
+    );
+  });
+
+  it('reports a profile loading failure when login does not include lastLoginAt', async () => {
+    const fetchMock = stubApplicationApi(
+      { token: 'application-jwt', refreshToken: 'application-refresh-token' },
+      { profileStatus: 503 }
+    );
+    render(<SignInPanel />);
+
+    fireEvent.change(screen.getByLabelText('Email address'), {
+      target: { value: 'user@example.com' },
+    });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'password' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Login' }));
+
+    await vi.waitFor(() => expect(pushMock).toHaveBeenCalledWith('/query-input'));
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/user/profile',
+      expect.objectContaining({
+        headers: { Authorization: 'Bearer application-jwt' },
+      })
+    );
+    expect(JSON.parse(localStorage.getItem(APPLICATION_AUTH_STORAGE_KEY) || '{}').lastLoginAt).toBe(
+      null
+    );
+    expect(isDemoAuthenticated()).toBe(true);
   });
 
   it('explains which OAuth client ID is missing instead of opening a fake login popup', () => {
@@ -152,47 +292,8 @@ describe('SignInPanel interaction states (T029)', () => {
       expect(openSpy).not.toHaveBeenCalled();
     } finally {
       openSpy.mockRestore();
-      if (originalClientId !== undefined) process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID = originalClientId;
-    }
-  });
-
-  it('requests Microsoft Graph profile permission for Microsoft sign-in', () => {
-    const originalClientId = process.env.NEXT_PUBLIC_MICROSOFT_CLIENT_ID;
-    process.env.NEXT_PUBLIC_MICROSOFT_CLIENT_ID = 'test-microsoft-client-id';
-    const popupWindow = { closed: false, focus: vi.fn() };
-    const openSpy = vi
-      .spyOn(window, 'open')
-      .mockReturnValue(popupWindow as unknown as Window);
-
-    try {
-      render(<SignInPanel />);
-      fireEvent.click(screen.getByRole('button', { name: 'Microsoft' }));
-
-      const popupUrl = new URL(openSpy.mock.calls[0][0] as string);
-      expect(popupUrl.searchParams.get('scope')?.split(' ')).toContain('User.Read');
-      expect(popupUrl.searchParams.get('client_id')).toBe('test-microsoft-client-id');
-    } finally {
-      popupWindow.closed = true;
-      openSpy.mockRestore();
-      if (originalClientId === undefined) delete process.env.NEXT_PUBLIC_MICROSOFT_CLIENT_ID;
-      else process.env.NEXT_PUBLIC_MICROSOFT_CLIENT_ID = originalClientId;
-    }
-  });
-
-  it('shows an alert when the OAuth popup is blocked', () => {
-    const originalClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
-    process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID = 'test-google-client-id';
-    vi.spyOn(window, 'open').mockReturnValue(null);
-
-    try {
-      render(<SignInPanel />);
-      fireEvent.click(screen.getByRole('button', { name: 'Google' }));
-
-      expect(screen.getByRole('alert')).toHaveTextContent('Allow Popups to continue signing in.');
-    } finally {
-      vi.restoreAllMocks();
-      if (originalClientId === undefined) delete process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
-      else process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID = originalClientId;
+      if (originalClientId !== undefined)
+        process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID = originalClientId;
     }
   });
 });

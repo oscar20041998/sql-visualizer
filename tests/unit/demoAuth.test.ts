@@ -3,6 +3,7 @@ import {
   isDemoAuthenticated, 
   setDemoAuthenticated, 
   clearDemoAuthenticated, 
+  getSocialSession,
   setSocialSession,
   DEMO_AUTH_STORAGE_KEY,
   SOCIAL_AUTH_STORAGE_KEY
@@ -53,7 +54,7 @@ describe('demoAuth SessionManager', () => {
     expect(localStorage.getItem(DEMO_AUTH_STORAGE_KEY)).toBeNull();
   });
 
-  it('should return true when valid social session exists', async () => {
+  it('does not treat a valid provider OAuth session as application authentication', async () => {
     stubSessionEndpoint(true);
     const validExpiry = Date.now() + 3600 * 1000;
     await setSocialSession({
@@ -63,7 +64,7 @@ describe('demoAuth SessionManager', () => {
       accessToken: 'token123',
       expiry: validExpiry
     });
-    expect(isDemoAuthenticated()).toBe(true);
+    expect(isDemoAuthenticated()).toBe(false);
   });
 
   it('should return false when social session has expired', async () => {
@@ -76,12 +77,14 @@ describe('demoAuth SessionManager', () => {
       accessToken: 'token123',
       expiry: expiredExpiry
     });
+    expect(getSocialSession()).toBeNull();
     expect(isDemoAuthenticated()).toBe(false);
     expect(localStorage.getItem(SOCIAL_AUTH_STORAGE_KEY)).toBeNull(); // Should be cleared
   });
 
   it('should return false and clear when social session is corrupted', () => {
     localStorage.setItem(SOCIAL_AUTH_STORAGE_KEY, 'invalid-json');
+    expect(getSocialSession()).toBeNull();
     expect(isDemoAuthenticated()).toBe(false);
     expect(localStorage.getItem(SOCIAL_AUTH_STORAGE_KEY)).toBeNull();
   });

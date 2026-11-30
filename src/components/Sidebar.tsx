@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { toast } from 'sonner';
@@ -18,6 +18,7 @@ import {
   BookOpen,
   Loader,
   ChevronLeft,
+  Clock3,
   LogOut,
   UserRound,
   LockKeyhole,
@@ -26,13 +27,27 @@ import {
 } from 'lucide-react';
 import { useAppStore } from '@/lib/store';
 import { getT } from '@/lib/i18n';
+import { trackedFetch } from '@/lib/apiActivity';
 import {
   clearDemoAuthenticated,
+  AI_SESSION_REFRESH_FAILED_EVENT,
+  APPLICATION_AUTH_STORAGE_KEY,
+  APPLICATION_SESSION_UPDATED_EVENT,
+  getApplicationAuthSession,
+  getApplicationSessionExpiry,
   getSocialSession,
+  isDemoAuthenticated,
   isGuestSession,
+  refreshApplicationSession,
+  type ApplicationAuthSession,
   type UserSession,
 } from '@/lib/demoAuth';
 import Icon from '@/components/ui/AppIcon';
+import {
+  getUserProfile,
+  USER_PROFILE_UPDATED_EVENT,
+  type UserProfileLoadState,
+} from '@/lib/userAccountApi';
 
 function SidebarLogo({ label }: { label: string }) {
   return (
@@ -77,23 +92,132 @@ export default function Sidebar() {
   const router = useRouter();
   const { settings, updateSettings, analysisResult, navigationTarget, beginNavigation } =
     useAppStore();
+  const [applicationSession, setApplicationSession] = useState<ApplicationAuthSession | null>(null);
+  const [applicationProfileState, setApplicationProfileState] = useState<UserProfileLoadState>({
+    status: 'empty',
+  });
+  const [failedApplicationAvatarUrl, setFailedApplicationAvatarUrl] = useState<string | null>(null);
   const [socialSession, setSocialSession] = useState<UserSession | null>(null);
   const [isGuest, setIsGuest] = useState(false);
   const [microsoftAvatarUrl, setMicrosoftAvatarUrl] = useState<string | null>(null);
   const [sessionNow, setSessionNow] = useState(() => Date.now());
+  const refreshing = useRef(false);
   const t = getT(settings.locale);
-  const remainingSeconds = socialSession
-    ? Math.max(0, Math.ceil((socialSession.expiry - sessionNow) / 1000))
-    : 0;
+  const applicationExpiry = applicationSession
+    ? getApplicationSessionExpiry(applicationSession)
+    : null;
+  const expiry = applicationSession ? applicationExpiry : (socialSession?.expiry ?? null);
+  const remainingSeconds =
+    expiry !== null ? Math.max(0, Math.ceil((expiry - sessionNow) / 1000)) : 0;
   const sessionRemaining =
     remainingSeconds >= 60
       ? `${Math.floor(remainingSeconds / 60)}m ${remainingSeconds % 60}s`
       : `${remainingSeconds}s`;
 
   useEffect(() => {
+    setApplicationSession(getApplicationAuthSession());
     setSocialSession(getSocialSession());
     setIsGuest(isGuestSession());
   }, []);
+
+  useEffect(() => {
+    const updateSession = () => setApplicationSession(getApplicationAuthSession());
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== APPLICATION_AUTH_STORAGE_KEY && event.key !== null) return;
+      updateSession();
+      if (
+        applicationSession &&
+        !getApplicationAuthSession() &&
+        !isDemoAuthenticated() &&
+        !isGuestSession()
+      ) {
+        beginNavigation('/login');
+        router.replace('/login');
+      }
+    };
+    const onAiFailure = () => toast.error(t.authSessionAiRefreshError);
+    window.addEventListener(APPLICATION_SESSION_UPDATED_EVENT, updateSession);
+    window.addEventListener('storage', onStorage);
+    window.addEventListener(AI_SESSION_REFRESH_FAILED_EVENT, onAiFailure);
+    return () => {
+      window.removeEventListener(APPLICATION_SESSION_UPDATED_EVENT, updateSession);
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener(AI_SESSION_REFRESH_FAILED_EVENT, onAiFailure);
+    };
+  }, [applicationSession, beginNavigation, router, t.authSessionAiRefreshError]);
+
+  useEffect(() => {
+    if (!applicationSession || applicationExpiry === null) return;
+    const updateClock = () => {
+      const now = Date.now();
+      setSessionNow((previous) =>
+        Math.floor(previous / 1000) === Math.floor(now / 1000) ? previous : now
+      );
+      if (now < applicationExpiry || refreshing.current) return;
+      refreshing.current = true;
+      void refreshApplicationSession()
+        .catch((error: unknown) => {
+          const current = getApplicationAuthSession();
+          if (!current || current.refreshToken !== applicationSession.refreshToken) return;
+          console.error('[Session] Unable to refresh application session', error);
+          useAppStore.getState().setObjectSql('');
+          clearDemoAuthenticated();
+          setApplicationSession(null);
+          toast.error(t.authSessionRefreshError);
+          beginNavigation('/login');
+          router.replace('/login');
+        })
+        .finally(() => {
+          refreshing.current = false;
+        });
+    };
+    updateClock();
+    const interval = window.setInterval(updateClock, 1000);
+    return () => window.clearInterval(interval);
+  }, [applicationSession, applicationExpiry, t.authSessionRefreshError, beginNavigation, router]);
+
+  useEffect(() => {
+    if (!applicationSession) {
+      setApplicationProfileState({ status: 'empty' });
+      return;
+    }
+
+    let active = true;
+    let profileController: AbortController | null = null;
+    const loadProfile = () => {
+      profileController?.abort();
+      const controller = new AbortController();
+      profileController = controller;
+      setApplicationProfileState({ status: 'loading' });
+      void getUserProfile(applicationSession.token, controller.signal)
+        .then((profile) => {
+          if (active && !controller.signal.aborted) {
+            setApplicationProfileState({ status: 'loaded', profile });
+          }
+        })
+        .catch(() => {
+          if (active && !controller.signal.aborted) setApplicationProfileState({ status: 'error' });
+        });
+    };
+
+    loadProfile();
+    window.addEventListener(USER_PROFILE_UPDATED_EVENT, loadProfile);
+    return () => {
+      active = false;
+      profileController?.abort();
+      window.removeEventListener(USER_PROFILE_UPDATED_EVENT, loadProfile);
+    };
+  }, [applicationSession]);
+
+  const applicationProfile =
+    applicationProfileState.status === 'loaded' ? applicationProfileState.profile : null;
+  const applicationDisplayName =
+    applicationProfile?.displayName || applicationProfile?.username || applicationProfile?.email;
+  const applicationAvatarUrl = applicationProfile?.avatarUrl?.trim() || null;
+  const applicationInitial = applicationDisplayName
+    ?.trim()
+    .charAt(0)
+    .toLocaleUpperCase(settings.locale === 'vi' ? 'vi-VN' : 'en-US');
 
   useEffect(() => {
     setMicrosoftAvatarUrl(null);
@@ -101,7 +225,7 @@ export default function Sidebar() {
 
     let active = true;
     let objectUrl: string | null = null;
-    fetch('https://graph.microsoft.com/v1.0/me/photo/$value', {
+    trackedFetch('https://graph.microsoft.com/v1.0/me/photo/$value', {
       headers: { Authorization: `Bearer ${socialSession.accessToken}` },
     })
       .then(async (response) => {
@@ -132,6 +256,7 @@ export default function Sidebar() {
 
       useAppStore.getState().setObjectSql('');
       clearDemoAuthenticated();
+      setApplicationSession(null);
       setSocialSession(null);
       toast.info(t.authSessionExpiredMessage);
       beginNavigation('/login');
@@ -292,6 +417,43 @@ export default function Sidebar() {
             )}
           </div>
         )}
+        {applicationSession && (
+          <div
+            title={applicationDisplayName || t.settingsAccount}
+            className={`mb-2 flex items-center gap-2 px-2 py-2 ${isCollapsed ? 'justify-center' : ''}`}
+          >
+            {applicationAvatarUrl && failedApplicationAvatarUrl !== applicationAvatarUrl ? (
+              <img
+                src={applicationAvatarUrl}
+                alt=""
+                onError={() => setFailedApplicationAvatarUrl(applicationAvatarUrl)}
+                className="h-8 w-8 shrink-0 rounded-full object-cover"
+              />
+            ) : (
+              <div
+                aria-hidden="true"
+                className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-primary/15 text-xs font-bold text-primary"
+              >
+                {applicationInitial || <UserRound size={15} />}
+              </div>
+            )}
+            {!isCollapsed && (
+              <div className="min-w-0 leading-tight">
+                <span className="block truncate text-xs font-semibold text-foreground">
+                  {applicationDisplayName ||
+                    (applicationProfileState.status === 'error'
+                      ? t.settingsProfileLoadFailed
+                      : t.settingsProfileLoading)}
+                </span>
+                {applicationProfile && (
+                  <span className="block truncate text-[10px] text-muted-foreground">
+                    {applicationProfile.email}
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+        )}
         {socialSession && (
           <div
             className={`mb-2 flex items-center gap-2 px-2 py-2 ${isCollapsed ? 'justify-center' : ''}`}
@@ -322,6 +484,25 @@ export default function Sidebar() {
                   {t.authSessionExpiresIn.replace('{time}', sessionRemaining)}
                 </span>
               </div>
+            )}
+          </div>
+        )}
+        {applicationSession && (
+          <div
+            title={
+              applicationExpiry === null
+                ? t.authSessionExpiryUnknown
+                : t.authSessionExpiresIn.replace('{time}', sessionRemaining)
+            }
+            className={`mb-2 flex items-center gap-2 rounded-md px-2 py-2 ${isCollapsed ? 'justify-center' : ''}`}
+          >
+            <Clock3 size={16} aria-hidden="true" className="flex-shrink-0 text-muted-foreground" />
+            {!isCollapsed && (
+              <span className="text-xs text-muted-foreground">
+                {applicationExpiry === null
+                  ? t.authSessionExpiryUnknown
+                  : t.authSessionExpiresIn.replace('{time}', sessionRemaining)}
+              </span>
             )}
           </div>
         )}

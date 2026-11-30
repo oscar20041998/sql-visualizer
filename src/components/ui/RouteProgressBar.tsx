@@ -1,21 +1,17 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { Database } from 'lucide-react';
 import { useAppStore } from '@/lib/store';
 import { getT } from '@/lib/i18n';
+import { getApiActivity, getServerApiActivity, subscribeApiActivity } from '@/lib/apiActivity';
+import {
+  hasLoadingOverlay,
+  hasServerLoadingOverlay,
+  subscribeLoadingOverlays,
+} from '@/lib/loadingOverlayActivity';
 
-/**
- * Route-change progress indicator: a thin bar pinned to the top of the viewport plus a small
- * spinner, replacing the full-screen overlay that used to cover the whole app during a navigation.
- *
- * Timing matters more than the visuals here. A client-side route change can settle inside a single
- * frame, so an indicator that appears and disappears immediately reads as a flicker — worse than
- * showing nothing at all. `APPEAR_DELAY` therefore suppresses it for fast navigations, and
- * `MIN_VISIBLE` keeps it up long enough to be read once it has appeared.
- *
- * The element is `pointer-events-none` and paints only a 2px bar, so an indicator that somehow fails
- * to clear can no longer swallow clicks the way the old `fixed inset-0` overlay did.
- */
+/** Suppress flicker on fast transitions while showing a backdrop for slower navigation. */
 
 /** Delay before the indicator appears, so an instant navigation never flashes it. */
 const APPEAR_DELAY = 120;
@@ -27,6 +23,16 @@ const MAX_VISIBLE = 10_000;
 export default function RouteProgressBar({ active }: { active: boolean }) {
   const locale = useAppStore((s) => s.settings.locale);
   const t = getT(locale);
+  const { pending, failed } = useSyncExternalStore(
+    subscribeApiActivity,
+    getApiActivity,
+    getServerApiActivity
+  );
+  const hasOverlay = useSyncExternalStore(
+    subscribeLoadingOverlays,
+    hasLoadingOverlay,
+    hasServerLoadingOverlay
+  );
 
   const [visible, setVisible] = useState(false);
   const shownAtRef = useRef<number | null>(null);
@@ -71,23 +77,22 @@ export default function RouteProgressBar({ active }: { active: boolean }) {
     return () => clearTimeout(safety);
   }, [visible]);
 
-  if (!visible) return null;
+  if (!visible || pending > 0 || failed || hasOverlay) return null;
 
   return (
     <div
       role="progressbar"
       aria-label={t.routeLoading}
       aria-busy="true"
-      className="pointer-events-none fixed inset-x-0 top-0 z-[100]"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-[color:color-mix(in_srgb,var(--background)_85%,transparent)] backdrop-blur-sm"
     >
-      {/* Bar track. `overflow-hidden` keeps the sweeping gradient inside the 2px strip. */}
-      <div className="relative h-0.5 w-full overflow-hidden bg-primary/10">
-        <div className="route-progress-bar absolute inset-y-0 left-0 w-full bg-gradient-to-r from-transparent via-primary to-transparent" />
-      </div>
-
-      {/* Small spinner, centred below the bar so it never covers page content. */}
-      <div className="flex justify-center">
-        <span className="mt-2 block h-4 w-4 rounded-full border-2 border-primary/20 border-t-primary motion-safe:animate-spin" />
+      <div className="relative flex h-16 w-16 items-center justify-center">
+        <div className="absolute inset-0 rounded-full border border-border" aria-hidden="true" />
+        <div
+          className="absolute inset-0 rounded-full border border-transparent border-t-primary motion-safe:animate-spin"
+          aria-hidden="true"
+        />
+        <Database className="h-6 w-6 text-primary" aria-hidden="true" />
       </div>
     </div>
   );

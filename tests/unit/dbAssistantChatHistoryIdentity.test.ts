@@ -5,6 +5,7 @@ import {
   clearCachedHistoryIdentity,
 } from '@/lib/ai/databaseAssistant/chatHistoryIdentity';
 import {
+  APPLICATION_AUTH_STORAGE_KEY,
   setGuestSession,
   clearGuestSession,
   SOCIAL_AUTH_STORAGE_KEY,
@@ -34,6 +35,21 @@ beforeEach(() => {
 });
 
 describe('ChatHistoryIdentity - Signed-in identities', () => {
+  it('partitions application JWT history by token without exposing the token', () => {
+    window.localStorage.setItem(
+      APPLICATION_AUTH_STORAGE_KEY,
+      JSON.stringify({
+        token: 'user-one-jwt',
+        refreshToken: 'refresh-token',
+        lastLoginAt: null,
+      })
+    );
+
+    const identity = resolveHistoryIdentity();
+    expect(identity).toMatch(/^application:[0-9a-z]+$/);
+    expect(identity).not.toContain('user-one-jwt');
+  });
+
   it('U-ID-003: resolves a social session to a social-hashed key', async () => {
     await signInAsSocialUser();
     expect(resolveHistoryIdentity()).toMatch(/^social-[0-9a-z]+$/);

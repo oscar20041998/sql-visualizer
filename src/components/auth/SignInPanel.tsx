@@ -1,89 +1,38 @@
 'use client';
 
-import React, { FormEvent, useEffect, useRef, useState } from 'react';
+import { type FormEvent, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
+import { GoogleOAuthProvider } from '@react-oauth/google';
 import { useAppStore } from '@/lib/store';
 import { getT } from '@/lib/i18n';
 import {
-  setDemoAuthenticated,
-  setSocialSession,
+  loginWithOAuth,
+  loginWithEmail,
+  registerWithEmail,
   setGuestSession,
+  OAuthLoginError,
   type AuthUIState,
-  type OAuthCallbackPayload,
 } from '@/lib/demoAuth';
-import { buildOAuthUrl, createOAuthState } from '@/lib/oauthUtils';
+import { getMicrosoftIdToken, isMicrosoftOAuthCancelled } from '@/lib/oauthProviders';
 import GuestAccessDialog from './GuestAccessDialog';
+import GoogleOAuthButton from './GoogleOAuthButton';
+import OAuthProviderLogo from './OAuthProviderLogo';
 import LoadingOverlay from '@/components/ui/LoadingOverlay';
-import {
-  ArrowUpRight,
-  Eye,
-  EyeOff,
-  KeyRound,
-  LockKeyhole,
-  Mail,
-  UserRoundPlus,
-  ShieldAlert,
-} from 'lucide-react';
-
-function GoogleLogo() {
-  return (
-    <svg
-      data-testid="google-logo"
-      aria-hidden="true"
-      viewBox="0 0 48 48"
-      className="size-[18px] shrink-0"
-    >
-      <path
-        fill="#4285F4"
-        d="M43.611 20.083H42V20H24v8h11.303C33.654 32.657 29.202 36 24 36c-6.627 0-12-5.373-12-12s5.373-12 12-12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4 12.955 4 4 12.955 4 24s8.955 20 20 20 20-8.955 20-20c0-1.341-.138-2.65-.389-3.917z"
-      />
-      <path
-        fill="#34A853"
-        d="M6.306 14.691l6.571 4.819C14.655 15.108 18.961 12 24 12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4c-7.682 0-14.344 4.337-17.694 10.691z"
-      />
-      <path
-        fill="#FBBC05"
-        d="M24 44c5.166 0 9.86-1.977 13.409-5.192l-6.19-5.238C29.14 35.091 26.715 36 24 36c-5.181 0-9.62-3.319-11.287-7.946l-6.522 5.025C9.505 39.556 16.227 44 24 44z"
-      />
-      <path
-        fill="#EA4335"
-        d="M43.611 20.083H42V20H24v8h11.303a12.04 12.04 0 0 1-4.087 5.57l6.19 5.238C36.97 37.997 44 32 44 24c0-1.341-.138-2.65-.389-3.917z"
-      />
-    </svg>
-  );
-}
-
-function MicrosoftLogo() {
-  return (
-    <svg
-      data-testid="microsoft-logo"
-      aria-hidden="true"
-      viewBox="0 0 24 24"
-      className="size-[18px] shrink-0"
-    >
-      <rect x="1" y="1" width="10" height="10" fill="#F25022" />
-      <rect x="13" y="1" width="10" height="10" fill="#7FBA00" />
-      <rect x="1" y="13" width="10" height="10" fill="#00A4EF" />
-      <rect x="13" y="13" width="10" height="10" fill="#FFB900" />
-    </svg>
-  );
-}
+import { ArrowUpRight, Eye, EyeOff, KeyRound, Mail, ShieldAlert } from 'lucide-react';
 
 /**
  * Sign-in form panel extracted from the former home-page sidebar.
- * Behaviour is preserved verbatim (demo admin credentials, register stub,
- * OAuth popup flow) — only presentation is upgraded (typography, spacing,
- * state affordances) per specs/006-login-ui-redesign (FR-001..FR-006, FR-009).
  */
 export default function SignInPanel() {
   const router = useRouter();
   const { settings, beginNavigation } = useAppStore();
   const t = getT(settings.locale as 'en' | 'vi');
   const [mode, setMode] = useState<'login' | 'register'>('login');
-  const [username, setUsername] = useState('');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [registerUsername, setRegisterUsername] = useState('');
   const [registerEmail, setRegisterEmail] = useState('');
   const [registerPassword, setRegisterPassword] = useState('');
   const [authState, setAuthState] = useState<AuthUIState>('idle');
@@ -91,7 +40,6 @@ export default function SignInPanel() {
   // Guest access (specs/013-guest-access-mode): the link opens a disclosure, and only confirming it
   // starts a session — so dismissing must leave the visitor signed out with no partial state.
   const [guestDialogOpen, setGuestDialogOpen] = useState(false);
-  const pendingAuthRef = useRef<{ provider: 'google' | 'microsoft'; state: string } | null>(null);
 
   const confirmGuestAccess = () => {
     setGuestDialogOpen(false);
@@ -100,169 +48,142 @@ export default function SignInPanel() {
     router.push('/query-input');
   };
 
-  const finishSocialLogin = async (
-    provider: 'google' | 'microsoft',
-    expectedState: string,
-    payload: OAuthCallbackPayload
-  ) => {
-    if (payload.state !== expectedState) {
-      const message = t.authSocialLoginFailed.replace('{error}', 'invalid OAuth state');
-      setAuthState('error');
-      setAuthError(message);
-      toast.error(message);
-      return;
-    }
-    if (payload.error || !payload.accessToken) {
-      const message = payload.errorDescription || payload.error || t.authSocialLoginCancelled;
-      setAuthState('error');
-      setAuthError(message);
-      toast.error(payload.error ? t.authSocialLoginFailed.replace('{error}', message) : message);
-      return;
-    }
-
-    try {
-      const profile =
-        payload.profile ||
-        (await fetch(
-          provider === 'google'
-            ? 'https://www.googleapis.com/oauth2/v3/userinfo'
-            : 'https://graph.microsoft.com/v1.0/me',
-          { headers: { Authorization: `Bearer ${payload.accessToken}` } }
-        ).then((response) => (response.ok ? response.json() : null)));
-      const displayName = profile?.name || profile?.displayName;
-      const email = profile?.email || profile?.mail || profile?.userPrincipalName;
-      if (!displayName || !email) throw new Error('profile unavailable');
-      // setSocialSession now resolves to whether the server verified the provider token, so the
-      // stored session and the session cookie cannot disagree.
-      const granted = await setSocialSession({
-        provider,
-        displayName,
-        email,
-        avatarUrl: profile.picture,
-        accessToken: payload.accessToken,
-        expiry: Date.now() + (payload.expiresIn || 3600) * 1000,
-      });
-      if (!granted) throw new Error('session not issued');
-      setAuthState('idle');
-      toast.success(
-        t.authSocialLoginSuccess
-          .replace('{provider}', provider === 'google' ? 'Google' : 'Microsoft')
-          .replace('{name}', displayName)
-      );
-      beginNavigation('/query-input');
-      router.push('/query-input');
-    } catch {
-      const message = t.authSocialLoginFailed.replace('{error}', 'profile unavailable');
-      setAuthState('error');
-      setAuthError(message);
-      toast.error(message);
-    }
-  };
-
-  const startSocialLogin = (provider: 'google' | 'microsoft') => {
-    const state = createOAuthState();
-    pendingAuthRef.current = { provider, state };
+  const finishOAuthLogin = async (provider: 'google' | 'microsoft', idToken: string) => {
     setAuthState('authenticating');
     setAuthError('');
-    const clientId =
-      provider === 'google'
-        ? process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID
-        : process.env.NEXT_PUBLIC_MICROSOFT_CLIENT_ID;
-    if (!clientId?.trim()) {
-      const providerName = provider === 'google' ? 'Google' : 'Microsoft';
-      const variableName =
-        provider === 'google' ? 'NEXT_PUBLIC_GOOGLE_CLIENT_ID' : 'NEXT_PUBLIC_MICROSOFT_CLIENT_ID';
+    try {
+      const result = await loginWithOAuth(provider, idToken);
+      setAuthState('idle');
+      toast.success(t.authLoginSuccess);
+      if (!result.aiSessionLoaded) toast.error(t.authAiSessionSetupFailed);
+      beginNavigation('/query-input');
+      router.push('/query-input');
+    } catch (error) {
+      let message = t.authLoginFailed;
+      if (error instanceof OAuthLoginError) {
+        if (error.status === 401) message = t.authOAuthUnauthorized;
+        else if (error.status === 409) message = t.authOAuthConflict;
+        else if ([404, 501, 503].includes(error.status)) {
+          message = t.authOAuthBackendUnavailable.replace(
+            '{provider}',
+            provider === 'google' ? 'Google' : 'Microsoft'
+          );
+        }
+      }
+      setAuthState('error');
+      setAuthError(message);
+      toast.error(message);
+    }
+  };
+
+  const handleOAuthCancelled = () => {
+    setAuthState('error');
+    setAuthError(t.authSocialLoginCancelled);
+    toast.info(t.authSocialLoginCancelled);
+  };
+
+  const handleOAuthProviderFailure = () => {
+    setAuthState('error');
+    setAuthError(t.authOAuthProviderFailed);
+    toast.error(t.authOAuthProviderFailed);
+  };
+
+  const startMicrosoftLogin = async () => {
+    const clientId = process.env.NEXT_PUBLIC_MICROSOFT_CLIENT_ID?.trim();
+    if (!clientId) {
       const message = t.authSocialLoginNotConfigured
-        .replace('{provider}', providerName)
-        .replace('{variable}', variableName);
+        .replace('{provider}', 'Microsoft')
+        .replace('{variable}', 'NEXT_PUBLIC_MICROSOFT_CLIENT_ID');
       setAuthState('error');
       setAuthError(message);
       toast.error(message);
       return;
     }
 
-    const popupUrl = buildOAuthUrl({
-      clientId: clientId.trim(),
-      authUrl:
-        provider === 'google'
-          ? 'https://accounts.google.com/o/oauth2/v2/auth'
-          : 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize',
-      redirectUri: `${window.location.origin}/oauth/callback?provider=${provider}`,
-      scopes:
-        provider === 'microsoft'
-          ? ['openid', 'profile', 'email', 'User.Read']
-          : ['openid', 'profile', 'email'],
-      state,
-    });
-    const width = 600;
-    const height = 700;
-    const left = Math.max(0, Math.round((window.screen.availWidth - width) / 2));
-    const top = Math.max(0, Math.round((window.screen.availHeight - height) / 2));
-    const popup = window.open(
-      popupUrl,
-      'sql-visualizer-oauth',
-      `popup,width=${width},height=${height},left=${left},top=${top}`
-    );
-    if (!popup) {
-      pendingAuthRef.current = null;
-      setAuthState('error');
-      setAuthError('Allow Popups to continue signing in.');
-      toast.error('Allow Popups to continue signing in.');
-      return;
-    }
-    const poll = window.setInterval(() => {
-      if (!popup.closed) return;
-      window.clearInterval(poll);
-      if (pendingAuthRef.current?.state === state) {
-        pendingAuthRef.current = null;
-        setAuthState('error');
-        setAuthError(t.authSocialLoginCancelled);
-        toast.info(t.authSocialLoginCancelled);
+    setAuthState('authenticating');
+    setAuthError('');
+    try {
+      const idToken = await getMicrosoftIdToken(clientId);
+      await finishOAuthLogin('microsoft', idToken);
+    } catch (error) {
+      if (isMicrosoftOAuthCancelled(error)) {
+        handleOAuthCancelled();
+      } else {
+        handleOAuthProviderFailure();
       }
-    }, 400);
+    }
   };
 
-  useEffect(() => {
-    const handleOAuthMessage = (event: MessageEvent) => {
-      if (event.origin !== window.location.origin || event.data?.type !== 'oauth-callback') return;
-      const pending = pendingAuthRef.current;
-      if (!pending || (event.data.provider && event.data.provider !== pending.provider)) return;
-      pendingAuthRef.current = null;
-      void finishSocialLogin(pending.provider, pending.state, event.data.payload);
-    };
+  const googleClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim();
+  const startGoogleLogin = () => {
+    setAuthState('authenticating');
+    setAuthError('');
+  };
+  const showOAuthClientIdError = (provider: 'google' | 'microsoft') => {
+    const providerName = provider === 'google' ? 'Google' : 'Microsoft';
+    const variableName =
+      provider === 'google' ? 'NEXT_PUBLIC_GOOGLE_CLIENT_ID' : 'NEXT_PUBLIC_MICROSOFT_CLIENT_ID';
+    const message = t.authSocialLoginNotConfigured
+      .replace('{provider}', providerName)
+      .replace('{variable}', variableName);
+    setAuthState('error');
+    setAuthError(message);
+    toast.error(message);
+  };
 
-    window.addEventListener('message', handleOAuthMessage);
-    return () => window.removeEventListener('message', handleOAuthMessage);
-  });
-
-  // The server verifies the credentials; this form no longer compares a hard-coded password, which
-  // was readable by anyone and did not protect the session cookie (research.md R6, R8).
   const handleLogin = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setAuthState('authenticating');
     setAuthError('');
 
-    const granted = await setDemoAuthenticated(password);
-    if (!granted) {
+    try {
+      const result = await loginWithEmail(email, password);
+      if (!result.authenticated) {
+        setAuthState('error');
+        setAuthError(t.authLoginInvalidCredentials);
+        toast.error(t.authLoginInvalidCredentials);
+        return;
+      }
+
+      setAuthState('idle');
+      toast.success(t.authLoginSuccess);
+      if (!result.profileLoaded) toast.error(t.authProfileLoadFailed);
+      if (!result.aiSessionLoaded) toast.error(t.authAiSessionSetupFailed);
+      beginNavigation('/query-input');
+      router.push('/query-input');
+    } catch {
       setAuthState('error');
-      setAuthError(t.authLoginInvalidCredentials);
-      toast.error(t.authLoginInvalidCredentials);
-      return;
+      setAuthError(t.authLoginFailed);
+      toast.error(t.authLoginFailed);
     }
-
-    setAuthState('idle');
-    toast.success(t.authLoginSuccess);
-    beginNavigation('/query-input');
-    router.push('/query-input');
   };
 
-  const handleRegister = (event: FormEvent<HTMLFormElement>) => {
+  const handleRegister = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    toast.info(t.authRegisterUnavailable);
-  };
+    setAuthState('authenticating');
+    setAuthError('');
 
-  // Splits the localized notice on {username}/{password} tokens so the credentials stay styled.
-  const noticeParts = t.authTemporaryAccessNotice.split(/(\{username\}|\{password\})/g);
+    try {
+      const registered = await registerWithEmail(registerUsername, registerEmail, registerPassword);
+      if (!registered) {
+        setAuthState('error');
+        setAuthError(t.authRegisterFailed);
+        toast.error(t.authRegisterFailed);
+        return;
+      }
+
+      setAuthState('idle');
+      setEmail(registerEmail);
+      setPassword('');
+      setRegisterPassword('');
+      setMode('login');
+      toast.success(t.authRegisterSuccess);
+    } catch {
+      setAuthState('error');
+      setAuthError(t.authRegisterFailed);
+      toast.error(t.authRegisterFailed);
+    }
+  };
 
   const isBusy = authState === 'authenticating';
 
@@ -279,7 +200,10 @@ export default function SignInPanel() {
 
   return (
     <section aria-labelledby="sign-in-heading" className="w-full max-w-md">
-      <LoadingOverlay visible={isBusy} title={t.authSigningIn} />
+      <LoadingOverlay
+        visible={isBusy}
+        title={mode === 'register' ? t.authRegistering : t.authSigningIn}
+      />
       {/* Mode tabs (behaviour preserved: login / register switch only) */}
       <div
         role="tablist"
@@ -320,24 +244,21 @@ export default function SignInPanel() {
           <form onSubmit={handleLogin} noValidate>
             <div className="mt-8 space-y-5">
               <div className="space-y-1.5">
-                <label
-                  htmlFor="login-username"
-                  className="block text-sm font-medium text-foreground"
-                >
-                  {t.authUsernameLabel}
+                <label htmlFor="login-email" className="block text-sm font-medium text-foreground">
+                  {t.authEmailLabel}
                 </label>
                 <div className="relative">
                   <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-muted-foreground">
                     <Mail size={15} aria-hidden="true" />
                   </span>
                   <input
-                    id="login-username"
-                    name="username"
-                    type="text"
-                    autoComplete="username"
-                    placeholder={t.authUsernamePlaceholder}
-                    value={username}
-                    onChange={(event) => setUsername(event.target.value)}
+                    id="login-email"
+                    name="email"
+                    type="email"
+                    autoComplete="email"
+                    placeholder={t.authEmailPlaceholder}
+                    value={email}
+                    onChange={(event) => setEmail(event.target.value)}
                     className={`${controlClass} pl-9`}
                   />
                 </div>
@@ -406,6 +327,24 @@ export default function SignInPanel() {
             <div className="mt-8 space-y-5">
               <div className="space-y-1.5">
                 <label
+                  htmlFor="register-username"
+                  className="block text-sm font-medium text-foreground"
+                >
+                  {t.authUsernameLabel}
+                </label>
+                <input
+                  id="register-username"
+                  name="username"
+                  type="text"
+                  autoComplete="username"
+                  placeholder={t.authUsernamePlaceholder}
+                  value={registerUsername}
+                  onChange={(event) => setRegisterUsername(event.target.value)}
+                  className={controlClass}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label
                   htmlFor="register-email"
                   className="block text-sm font-medium text-foreground"
                 >
@@ -440,8 +379,18 @@ export default function SignInPanel() {
                   className={controlClass}
                 />
               </div>
+              {authState === 'error' && authError ? (
+                <p
+                  role="alert"
+                  className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+                >
+                  <ShieldAlert size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
+                  <span>{authError}</span>
+                </p>
+              ) : null}
               <button
                 type="submit"
+                disabled={isBusy}
                 className="h-11 w-full rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               >
                 {t.authRegisterButton}
@@ -451,59 +400,53 @@ export default function SignInPanel() {
         </div>
       )}
 
-      {/* Social sign-in (behaviour preserved verbatim) */}
+      {/* OAuth UI stays available, but an application JWT requires backend verification support. */}
       <div className="my-6 flex items-center gap-3" aria-hidden="true">
         <span className="h-px flex-1 bg-border" />
-        <span className="text-xs text-muted-foreground">
-          {t.authOrContinueWith}
-        </span>
+        <span className="text-xs text-muted-foreground">{t.authOrContinueWith}</span>
         <span className="h-px flex-1 bg-border" />
       </div>
 
       <div className="flex gap-3">
+        {googleClientId ? (
+          <GoogleOAuthProvider clientId={googleClientId}>
+            <GoogleOAuthButton
+              clientId={googleClientId}
+              className={socialButtonClass}
+              children={
+                <>
+                  <OAuthProviderLogo provider="google" />
+                  Google
+                </>
+              }
+              disabled={isBusy}
+              onStart={startGoogleLogin}
+              onIdToken={(idToken) => void finishOAuthLogin('google', idToken)}
+              onCancelled={handleOAuthCancelled}
+              onFailure={handleOAuthProviderFailure}
+            />
+          </GoogleOAuthProvider>
+        ) : (
+          <button
+            type="button"
+            className={socialButtonClass}
+            disabled={isBusy}
+            onClick={() => showOAuthClientIdError('google')}
+          >
+            <OAuthProviderLogo provider="google" />
+            {t.authGoogleButton}
+          </button>
+        )}
         <button
           type="button"
           className={socialButtonClass}
           disabled={isBusy}
-          onClick={() => startSocialLogin('google')}
+          onClick={() => void startMicrosoftLogin()}
         >
-          <GoogleLogo />
-          {t.authGoogleButton}
-        </button>
-        <button
-          type="button"
-          className={socialButtonClass}
-          disabled={isBusy}
-          onClick={() => startSocialLogin('microsoft')}
-        >
-          <MicrosoftLogo />
+          <OAuthProviderLogo provider="microsoft" />
           {t.authMicrosoftButton}
         </button>
       </div>
-
-      {/* Temporary credentials notice — localized, tokens styled */}
-      <p className="mt-6 rounded-md border border-border bg-muted/40 px-3 py-2.5 text-sm leading-relaxed text-muted-foreground">
-        <LockKeyhole size={14} className="mr-1.5 inline-block align-[-2px]" aria-hidden="true" />
-        {noticeParts.map((part, index) =>
-          part === '{username}' ? (
-            <code
-              key={index}
-              className="rounded bg-background px-1 py-0.5 font-medium text-foreground"
-            >
-              admin
-            </code>
-          ) : part === '{password}' ? (
-            <code
-              key={index}
-              className="rounded bg-background px-1 py-0.5 font-medium text-foreground"
-            >
-              1234@
-            </code>
-          ) : (
-            <React.Fragment key={index}>{part}</React.Fragment>
-          )
-        )}
-      </p>
 
       <p className="mt-4 flex items-center gap-1.5 text-xs text-muted-foreground">
         <ArrowUpRight size={13} aria-hidden="true" />

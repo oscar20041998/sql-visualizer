@@ -2,6 +2,7 @@
 import type { AIModelConfig } from '../store';
 import type { Locale } from '../i18n';
 import type { AnalysisResult } from '../sql/sqlAnalyzer';
+import { trackedFetch } from '../apiActivity';
 import {
   DEFAULT_CHAT_MODELS,
   DEFAULT_CONTEXT_TOKENS,
@@ -142,7 +143,7 @@ export async function safeFetch(
   unreachableMessage: string
 ): Promise<Response> {
   try {
-    return await fetch(url, init);
+    return await trackedFetch(url, init);
   } catch (error) {
     if ((error as Error)?.name === 'AbortError') throw error;
     throw new AIServiceError(unreachableMessage);
@@ -288,15 +289,25 @@ async function consumeOpenAiDeltaStream(
     }
   };
 
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
 
-    const lines = buffer.split('\n');
-    buffer = lines.pop() ?? '';
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
 
-    for (const line of lines) consumeLine(line);
+      for (const line of lines) consumeLine(line);
+    }
+  } catch (error) {
+    try {
+      await reader.cancel(error);
+    } finally {
+      throw error;
+    }
+  } finally {
+    reader.releaseLock();
   }
 
   buffer += decoder.decode();
@@ -775,24 +786,34 @@ async function pumpSseFrames(
   const decoder = new TextDecoder();
   let buffer = '';
 
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
 
-    let separatorIndex: number;
-    while ((separatorIndex = buffer.indexOf('\n\n')) !== -1) {
-      const frame = buffer.slice(0, separatorIndex);
-      buffer = buffer.slice(separatorIndex + 2);
+      let separatorIndex: number;
+      while ((separatorIndex = buffer.indexOf('\n\n')) !== -1) {
+        const frame = buffer.slice(0, separatorIndex);
+        buffer = buffer.slice(separatorIndex + 2);
 
-      let event = 'message';
-      const dataLines: string[] = [];
-      for (const line of frame.split('\n')) {
-        if (line.startsWith('event:')) event = line.slice(6).trim();
-        else if (line.startsWith('data:')) dataLines.push(line.slice(5).trim());
+        let event = 'message';
+        const dataLines: string[] = [];
+        for (const line of frame.split('\n')) {
+          if (line.startsWith('event:')) event = line.slice(6).trim();
+          else if (line.startsWith('data:')) dataLines.push(line.slice(5).trim());
+        }
+        if (dataLines.length) onFrame(event, dataLines.join('\n'));
       }
-      if (dataLines.length) onFrame(event, dataLines.join('\n'));
     }
+  } catch (error) {
+    try {
+      await reader.cancel(error);
+    } finally {
+      throw error;
+    }
+  } finally {
+    reader.releaseLock();
   }
 }
 

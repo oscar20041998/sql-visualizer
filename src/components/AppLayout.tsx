@@ -9,8 +9,10 @@ import { GlobalChat } from '@/components/GlobalChat';
 import RouteProgressBar from '@/components/ui/RouteProgressBar';
 import {
   getSocialSession,
+  getApplicationAuthSession,
   isDemoAuthenticated,
   isGuestSession,
+  APPLICATION_AUTH_STORAGE_KEY,
   SOCIAL_AUTH_STORAGE_KEY,
 } from '@/lib/demoAuth';
 import { getT } from '@/lib/i18n';
@@ -69,12 +71,15 @@ export default function AppLayout({ children }: AppLayoutProps) {
   }, [pathname]);
 
   useEffect(() => {
+    const hadStoredApplicationSession =
+      window.localStorage.getItem(APPLICATION_AUTH_STORAGE_KEY) !== null;
     const hadStoredSession = window.localStorage.getItem(SOCIAL_AUTH_STORAGE_KEY) !== null;
+    const staleApplicationSession = hadStoredApplicationSession && !getApplicationAuthSession();
     const staleSession = hadStoredSession && !getSocialSession();
     // A guest is admitted too (FR-008, task T019): the workspace shell is what they were promised
     // on confirming the disclosure, and the AI routes refuse independently at the server boundary.
     // Only a signed-out visitor with no guest marker is bounced to /login.
-    if ((!isDemoAuthenticated() && !isGuestSession()) || staleSession) {
+    if ((!isDemoAuthenticated() && !isGuestSession()) || staleSession || staleApplicationSession) {
       setIsAuthorized(false);
       setAuthorizedPathname(null);
       if (staleSession) {

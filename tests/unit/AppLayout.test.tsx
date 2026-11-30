@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import AppLayout from '@/components/AppLayout';
 import WorkspaceLayout from '@/components/WorkspaceLayout';
-import { setSocialSession, DEMO_AUTH_STORAGE_KEY } from '@/lib/demoAuth';
+import { DEMO_AUTH_STORAGE_KEY } from '@/lib/demoAuth';
 import { useAppStore } from '@/lib/store';
 import { resetTestStorage, signInAsDemoUser, signInAsSocialUser } from '../utils/test-setup';
 
@@ -130,7 +130,7 @@ describe('AppLayout auth gate (signed-out users cannot reach dashboard pages)', 
     expect(replaceMock).not.toHaveBeenCalled();
   });
 
-  it('renders protected content when a valid social session exists', async () => {
+  it('does not admit a provider OAuth session as application authentication', async () => {
     await signInAsSocialUser({ expiry: Date.now() + 60_000 });
 
     render(
@@ -139,8 +139,8 @@ describe('AppLayout auth gate (signed-out users cannot reach dashboard pages)', 
       </AppLayout>
     );
 
-    expect(screen.getByText('protected content')).toBeInTheDocument();
-    expect(replaceMock).not.toHaveBeenCalled();
+    expect(screen.queryByText('protected content')).not.toBeInTheDocument();
+    expect(replaceMock).toHaveBeenCalledWith('/login');
   });
 
   it('redirects when the demo flag is stale but an expired social session remains', () => {

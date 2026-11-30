@@ -331,11 +331,12 @@ Authorization is enforced at the server boundary; hiding UI elements alone is no
 
 ### Social Sign-in Setup (Google & Microsoft)
 
-Social sign-in runs entirely in the browser as an OAuth 2.0 implicit flow (`response_type=token`) with
-no backend OAuth client: the button opens the provider's consent screen in a popup, the
-`/oauth/callback` page relays the result back to the sign-in panel with `postMessage`, and the server
-verifies the returned access token before issuing the session cookie. Each provider is enabled by a
-single public client ID in `.env.local`:
+The Google and Microsoft buttons and callback UI remain, but the backend does not yet expose an
+official OAuth verification and application-JWT issuance API. Completing provider consent does not
+sign a user into the application; provider access/ID tokens are not application JWTs. Do not send a
+provider email or frontend-generated login time as a workaround. The popup/callback currently ends
+with an unavailable-integration message. Client IDs only enable the consent UI and do not enable
+application login:
 
 ```env
 NEXT_PUBLIC_GOOGLE_CLIENT_ID=your-google-client-id.apps.googleusercontent.com
@@ -348,8 +349,9 @@ NEXT_PUBLIC_MICROSOFT_CLIENT_ID=your-azure-app-client-id
 | Microsoft | `https://login.microsoftonline.com/common/oauth2/v2.0/authorize` | `openid profile email User.Read` | `<origin>/oauth/callback` |
 
 `<origin>` is the scheme, host and port serving the application (`http://localhost:4028` for the
-development server). Profile data is read from `https://www.googleapis.com/oauth2/v3/userinfo` (Google)
-or `https://graph.microsoft.com/v1.0/me` (Microsoft Graph).
+development server). No Google or Microsoft profile endpoint is called by the sign-in flow. The
+backend must add an official provider-token verification and JWT issuance API before this feature can
+authenticate users.
 
 **Google.** In Google Cloud Console → APIs & Services → Credentials, create an OAuth client ID of type
 _Web application_ with `http://localhost:4028` as an authorized JavaScript origin and
@@ -684,7 +686,7 @@ Improved Query
 | MyBatis XML → SQL                  | Completed      | Core         |
 | AI Format Error Diagnostics        | Completed      | AI           |
 | SQL Before/After Comparison        | Completed      | Core         |
-| Google / Microsoft Login           | Completed      | Auth         |
+| Google / Microsoft Login           | UI only; backend API missing | Auth |
 | Guest Access (no account)          | In development | Auth         |
 | Vietnamese / English               | Completed      | UX           |
 | Text-to-Speech                     | Completed      | AI           |
@@ -706,7 +708,7 @@ Improved Query
 - [x] MyBatis normalization.
 - [x] AI format-error diagnostics (diagnosis plus region-bounded replacement SQL with a review-before-apply gate).
 - [x] SQL Before/After comparison panel (immutable editor snapshot, full Monaco diff, deterministic findings with parser limitations, and optional structured AI assessment; no SQL execution or automatic rewrite).
-- [x] Google / Microsoft OAuth.
+- [ ] Google / Microsoft backend OAuth verification and application-JWT issuance.
 - [ ] Guest access without an account — in development, not yet enforced at the server boundary.
 - [x] Vietnamese / English internationalization.
 

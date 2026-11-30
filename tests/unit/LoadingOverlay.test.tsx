@@ -29,6 +29,10 @@ describe('LoadingOverlay', () => {
     expect(status).toHaveTextContent('Analyzing');
     expect(status).toHaveTextContent('Parsing SQL');
     expect(status).toHaveClass('fixed', 'inset-0', 'items-center', 'justify-center');
+    expect(status).toHaveClass(
+      'bg-[color:color-mix(in_srgb,var(--background)_85%,transparent)]',
+      'backdrop-blur-sm'
+    );
 
     rerender(
       <div style={{ transform: 'translateX(20px)' }}>

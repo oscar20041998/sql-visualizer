@@ -21,7 +21,6 @@ vi.mock('sonner', () => ({
 }));
 vi.mock('@/lib/queryHistoryClient', () => ({
   saveQueryHistoryEntry: vi.fn().mockResolvedValue(null),
-  updateQueryHistoryEmbedding: vi.fn().mockResolvedValue(undefined),
 }));
 
 beforeEach(async () => {
@@ -65,7 +64,9 @@ it('analyzes a database object from the shared editor without leaving the page',
   render(<QueryInputPage />);
   const editor = await screen.findByRole('textbox', { name: 'SQL input' });
   expect(screen.queryByRole('tab', { name: 'Database objects' })).not.toBeInTheDocument();
-  fireEvent.change(editor, { target: { value: 'CREATE TABLE shop.employees (id INT, name VARCHAR(80));' } });
+  fireEvent.change(editor, {
+    target: { value: 'CREATE TABLE shop.employees (id INT, name VARCHAR(80));' },
+  });
   fireEvent.click(screen.getByRole('button', { name: 'Analyze SQL' }));
 
   const result = await screen.findByRole('region', { name: 'Object analysis result' });
@@ -84,8 +85,14 @@ ALTER TABLE app.orders DROP COLUMN id;`;
   fireEvent.change(editor, { target: { value: sql } });
   fireEvent.click(screen.getByRole('button', { name: 'Analyze SQL' }));
 
-  const result = within(await screen.findByRole('region', { name: 'Object analysis result' }, { timeout: 30000 }));
-  const selector = await result.findByRole('combobox', { name: 'Choose a table' }, { timeout: 30000 });
+  const result = within(
+    await screen.findByRole('region', { name: 'Object analysis result' }, { timeout: 30000 })
+  );
+  const selector = await result.findByRole(
+    'combobox',
+    { name: 'Choose a table' },
+    { timeout: 30000 }
+  );
   expect(result.getByText('customers')).toBeInTheDocument();
   fireEvent.change(selector, { target: { value: '1' } });
   expect(result.getByText('orders')).toBeInTheDocument();
@@ -98,7 +105,9 @@ ALTER TABLE app.orders DROP COLUMN id;`;
 it('clears the multi-table result after editing the SQL', async () => {
   render(<QueryInputPage />);
   const editor = await screen.findByRole('textbox', { name: 'SQL input' });
-  fireEvent.change(editor, { target: { value: 'CREATE TABLE a (id INT); CREATE TABLE b (id INT);' } });
+  fireEvent.change(editor, {
+    target: { value: 'CREATE TABLE a (id INT); CREATE TABLE b (id INT);' },
+  });
   fireEvent.click(screen.getByRole('button', { name: 'Analyze SQL' }));
   await screen.findByRole('combobox', { name: 'Choose a table' }, { timeout: 30000 });
   fireEvent.change(editor, { target: { value: 'CREATE TABLE c (id INT);' } });
@@ -112,7 +121,11 @@ it('lets the user choose a statement from mixed SQL without changing the editor'
   fireEvent.change(editor, { target: { value: sql } });
   fireEvent.click(screen.getByRole('button', { name: 'Analyze SQL' }));
 
-  const choices = await screen.findByRole('group', { name: 'Choose a statement to analyze' }, { timeout: 30000 });
+  const choices = await screen.findByRole(
+    'group',
+    { name: 'Choose a statement to analyze' },
+    { timeout: 30000 }
+  );
   fireEvent.click(within(choices).getByRole('button', { name: /Database object/ }));
   const result = await screen.findByRole('region', { name: 'Object analysis result' });
   expect(await within(result).findByText('employees', {}, { timeout: 30000 })).toBeInTheDocument();
@@ -121,11 +134,15 @@ it('lets the user choose a statement from mixed SQL without changing the editor'
 
 it('requires an explicit selection when SQL cannot be classified safely', async () => {
   render(<QueryInputPage />);
-  const editor = await screen.findByRole('textbox', { name: 'SQL input' }) as HTMLTextAreaElement;
+  const editor = (await screen.findByRole('textbox', { name: 'SQL input' })) as HTMLTextAreaElement;
   const sql = 'UNKNOWN; CREATE TABLE shop.employees (id INT);';
   fireEvent.change(editor, { target: { value: sql } });
   fireEvent.click(screen.getByRole('button', { name: 'Analyze SQL' }));
-  const choices = await screen.findByRole('group', { name: 'Choose a statement to analyze' }, { timeout: 30000 });
+  const choices = await screen.findByRole(
+    'group',
+    { name: 'Choose a statement to analyze' },
+    { timeout: 30000 }
+  );
   editor.setSelectionRange(sql.indexOf('CREATE'), sql.length);
   fireEvent.click(within(choices).getByRole('button', { name: 'Analyze as object' }));
   const result = await screen.findByRole('region', { name: 'Object analysis result' });
@@ -143,7 +160,9 @@ it('offers a choice between different existing drafts without discarding either'
   render(<QueryInputPage />);
 
   fireEvent.click(await screen.findByRole('button', { name: 'Database object draft' }));
-  expect(screen.getByRole('textbox', { name: 'SQL input' })).toHaveValue('CREATE TABLE customers (id INT);');
+  expect(screen.getByRole('textbox', { name: 'SQL input' })).toHaveValue(
+    'CREATE TABLE customers (id INT);'
+  );
   expect(useAppStore.getState().rawSql).toBe('SELECT * FROM orders;');
   expect(useAppStore.getState().objectSql).toBe('CREATE TABLE customers (id INT);');
 });
