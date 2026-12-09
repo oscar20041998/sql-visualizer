@@ -195,3 +195,12 @@
 - **GREEN command/result**: `npm test -- tests/unit/sql-lifecycle-workbench.test.tsx` — 8 tests passed, including pause/resume and input-change coverage.
 - **Refactor summary**: The timer is scoped to the current analysis and is cleaned up when playback stops or the view unmounts.
 - **Final test result**: Passed.
+
+## Stage details — Clause conditions, tables in scope, source ranges
+
+- **RED command**: `npx vitest run tests/unit/sql-lifecycle-builder.test.ts`
+- **RED result**: Failed as expected: `filter` condition was null instead of `c.active = 1`.
+- **GREEN change**: Added `clauseScan.ts` (top-level clause scan with comments/strings/subqueries masked, skipped for set operations and repeated keywords) and applied it in both builders; the details panel shows line ranges and "Not applicable" for initialization, CTE and final-result stages. Derived-table FROM sources keep no span (source-mapping test).
+- **GREEN command/result**: `npx vitest run tests/unit/sql-lifecycle-` — 52 tests passed; `npm run type-check` clean.
+- **Refactor summary**: None.
+- **Final test result**: Passed.

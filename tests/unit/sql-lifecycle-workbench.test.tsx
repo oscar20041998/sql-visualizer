@@ -21,6 +21,9 @@ vi.mock('@/lib/sql/lifecycle/workerClient', () => ({
 vi.mock('reactflow', () => ({
   Background: () => null,
   Controls: () => null,
+  addEdge: (_connection: unknown, edges: unknown[]) => edges,
+  applyEdgeChanges: (_changes: unknown[], edges: unknown[]) => edges,
+  updateEdge: (_edge: unknown, _connection: unknown, edges: unknown[]) => edges,
   MarkerType: { ArrowClosed: 'arrowclosed' },
   ReactFlow: () => <div aria-label="Diagram canvas" />,
 }));
@@ -142,9 +145,9 @@ describe('LifecycleWorkbench', () => {
       status: 'partial',
       model: { ...completeResult('mysql').model, status: 'partial' },
     }));
-    expect(screen.getByRole('button', { name: /run lifecycle/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /run lifecycle/i })).    toBeEnabled();
 
-    rerender(<LifecycleWorkbench sql="SELECT id FROM teams" dialect="mysql" />);
+        rerender(<LifecycleWorkbench sql="SELECT id FROM teams" dialect="mysql" />);
     await act(async () => resolveAnalysis({
       ...completeResult('mysql'),
       model: { ...completeResult('mysql').model, stages: [] },

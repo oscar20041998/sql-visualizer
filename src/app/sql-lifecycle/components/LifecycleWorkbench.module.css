@@ -1,5 +1,16 @@
 .activeNode {
-  box-shadow: var(--glow-primary);
+  box-shadow:
+    0 0 0 6px color-mix(in srgb, var(--primary) 35%, transparent),
+    0 8px 28px color-mix(in srgb, var(--primary) 60%, transparent);
+  z-index: 1;
+}
+
+.doneNode {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 25%, transparent);
+}
+
+.idleNode {
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--foreground) 18%, transparent);
 }
 
 @media (prefers-reduced-motion: no-preference) {

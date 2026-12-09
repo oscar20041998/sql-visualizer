@@ -177,8 +177,13 @@ export function refreshApplicationSession(): Promise<ApplicationAuthSession | nu
     }
     window.localStorage.setItem(APPLICATION_AUTH_STORAGE_KEY, JSON.stringify(updated));
     window.dispatchEvent(new Event(APPLICATION_SESSION_UPDATED_EVENT));
-    if (!(await persistApplicationSessionCookie(updated.token, () => !isApplicationSignOutInProgress())) &&
-        !isApplicationSignOutInProgress()) {
+    if (
+      !(await persistApplicationSessionCookie(
+        updated.token,
+        () => !isApplicationSignOutInProgress()
+      )) &&
+      !isApplicationSignOutInProgress()
+    ) {
       window.dispatchEvent(new Event(AI_SESSION_REFRESH_FAILED_EVENT));
     }
     if (!getApplicationAuthSession()) await clearSessionCookie();
@@ -575,7 +580,9 @@ export async function persistSocialSessionCookie(
 }
 
 /** Removes the session cookie on sign-out. The browser cannot clear it, so the server must. */
-export async function clearSessionCookie(options?: { reportCookieFailure?: boolean }): Promise<boolean> {
+export async function clearSessionCookie(options?: {
+  reportCookieFailure?: boolean;
+}): Promise<boolean> {
   if (typeof fetch === 'undefined') return false;
   try {
     const response = await trackedFetch(
@@ -589,7 +596,9 @@ export async function clearSessionCookie(options?: { reportCookieFailure?: boole
   }
 }
 
-export function clearDemoAuthenticated(options?: { reportCookieFailure?: boolean }): Promise<boolean> {
+export function clearDemoAuthenticated(options?: {
+  reportCookieFailure?: boolean;
+}): Promise<boolean> {
   const hadDemoSession = window.localStorage.getItem(DEMO_AUTH_STORAGE_KEY) !== null;
   const hadApplicationSession = window.localStorage.getItem(APPLICATION_AUTH_STORAGE_KEY) !== null;
   window.localStorage.removeItem(DEMO_AUTH_STORAGE_KEY);

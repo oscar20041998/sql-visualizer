@@ -39,12 +39,15 @@ const vi = {
   lifecycleCondition: 'Điều kiện',
   lifecycleSourceRange: 'Vị trí SQL',
   lifecycleUnavailableValue: 'Không khả dụng',
+  lifecycleNotApplicable: 'Không áp dụng cho giai đoạn này',
+  lifecycleLineLabel: 'Dòng',
   lifecycleNoStages: 'Không có giai đoạn nào cho truy vấn này.',
   lifecycleRun: 'Chạy vòng đời',
   lifecyclePause: 'Tạm dừng vòng đời',
   lifecycleResume: 'Tiếp tục vòng đời',
+  lifecycleResetLayout: 'Đặt lại bố cục',
   lifecycleRunUnavailable:
-    'Chỉ có thể chạy sau khi phân tích hoàn tất và có ít nhất một giai đoạn.',
+    'Chỉ có thể chạy sau khi phân tích thành công và có ít nhất một giai đoạn.',
 
   // Query Input
   queryInputTitle: 'Nhập truy vấn',
@@ -2078,7 +2081,8 @@ const vi = {
   authLastLoginUnavailable: 'Không có dữ liệu thời gian đăng nhập',
   authSignOutSuccess: 'Đã đăng xuất thành công.',
   authSignOutUnconfirmed: 'Đã đăng xuất trên thiết bị, nhưng máy chủ chưa xác nhận thu hồi phiên.',
-  authSignOutCookieUnconfirmed: 'Đã đăng xuất trên thiết bị, nhưng chưa thể xóa cookie phiên trên máy chủ.',
+  authSignOutCookieUnconfirmed:
+    'Đã đăng xuất trên thiết bị, nhưng chưa thể xóa cookie phiên trên máy chủ.',
 
   signInBrandTitle: 'SQL Visualizer',
   signInBrandTagline:

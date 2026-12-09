@@ -1,4 +1,5 @@
 import type { ParsedLifecycleQuery } from './parser';
+import { enrichStages } from './clauseScan';
 import {
   createLifecycleModel,
   type LifecycleModel,
@@ -108,7 +109,7 @@ export function buildLifecycle(query: ParsedLifecycleQuery): LifecycleModel {
   const model = createLifecycleModel({
     sql: query.sql,
     dialect: query.dialect,
-    stages,
+    stages: enrichStages(query.sql, stages),
     warnings,
   });
   return {
@@ -211,7 +212,7 @@ function buildOracleLifecycle(query: ParsedLifecycleQuery): LifecycleModel {
   return createLifecycleModel({
     sql: query.sql,
     dialect: query.dialect,
-    stages,
+    stages: enrichStages(query.sql, stages),
     warnings,
   });
 }

@@ -40,11 +40,14 @@ const en = {
   lifecycleCondition: 'Condition',
   lifecycleSourceRange: 'SQL range',
   lifecycleUnavailableValue: 'Unavailable',
+  lifecycleNotApplicable: 'Not applicable to this stage',
+  lifecycleLineLabel: 'Line',
   lifecycleNoStages: 'No stages are available for this query.',
   lifecycleRun: 'Run lifecycle',
   lifecyclePause: 'Pause lifecycle',
   lifecycleResume: 'Resume lifecycle',
-  lifecycleRunUnavailable: 'Run is available after complete analysis with at least one stage.',
+  lifecycleResetLayout: 'Reset layout',
+  lifecycleRunUnavailable: 'Run is available after analysis succeeds with at least one stage.',
 
   // Query Input
   queryInputTitle: 'Query Input',
@@ -2080,7 +2083,8 @@ const en = {
   authLastLoginUnavailable: 'Login time unavailable',
   authSignOutSuccess: 'Successfully signed out.',
   authSignOutUnconfirmed: 'Signed out locally, but the server did not confirm session revocation.',
-  authSignOutCookieUnconfirmed: 'Signed out locally, but the server session cookie could not be cleared.',
+  authSignOutCookieUnconfirmed:
+    'Signed out locally, but the server session cookie could not be cleared.',
 
   signInBrandTitle: 'SQL Visualizer',
   signInBrandTagline:

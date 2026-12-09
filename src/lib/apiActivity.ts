@@ -58,9 +58,10 @@ export async function trackedFetch(
     if (finished) return;
     finished = true;
     signal?.removeEventListener('abort', onAbort);
-    const reportFailure = typeof options?.reportFailure === 'function'
-      ? options.reportFailure()
-      : options?.reportFailure !== false;
+    const reportFailure =
+      typeof options?.reportFailure === 'function'
+        ? options.reportFailure()
+        : options?.reportFailure !== false;
     update({
       pending: activity.pending - 1,
       failed: activity.failed || (failed && reportFailure),

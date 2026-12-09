@@ -11,6 +11,45 @@ async function build(sql: string) {
 }
 
 describe('buildLifecycle', () => {
+  it('fills clause conditions, tables in scope and source ranges from the SQL text', async () => {
+    const sql = [
+      "SELECT DISTINCT c.name, 'FROM x' AS note -- WHERE ignored",
+      'FROM customers c',
+      'JOIN orders o ON o.cid = c.id',
+      'WHERE c.active = 1',
+      'GROUP BY c.name',
+      'HAVING COUNT(*) > 2',
+      'ORDER BY c.name',
+      'LIMIT 5',
+    ].join('\n');
+    const model = await build(sql);
+    const stage = (operation: string) => model.stages.find((item) => item.operation === operation)!;
+    const text = (operation: string) => {
+      const span = stage(operation).sourceSpan;
+      return span ? sql.slice(span.start, span.end) : null;
+    };
+
+    expect(stage('filter').condition).toBe('c.active = 1');
+    expect(stage('having').condition).toBe('COUNT(*) > 2');
+    expect(stage('group').condition).toBe('c.name');
+    expect(stage('sort').condition).toBe('c.name');
+    expect(stage('limit').condition).toBe('5');
+    expect(text('filter')).toContain('c.active = 1');
+    expect(text('group')).toContain('c.name');
+    expect(text('sort')).toBe('ORDER BY c.name');
+    expect(text('projection')).toBe("c.name, 'FROM x' AS note -- WHERE ignored");
+    expect(text('from')).toBe('customers c');
+    expect(stage('filter').sourceObjects).toEqual(['customers', 'orders']);
+    expect(stage('projection').sourceObjects).toEqual(['customers', 'orders']);
+    expect(stage('query-initialization').sourceObjects).toBeNull();
+  });
+
+  it('leaves clause details unavailable when the keyword is ambiguous', async () => {
+    const model = await build('SELECT id FROM a WHERE x = 1 UNION SELECT id FROM b WHERE y = 2');
+    const filter = model.stages.find((item) => item.operation === 'filter');
+    expect(filter?.condition ?? null).toBeNull();
+  });
+
   it('creates only present stages in logical query order', async () => {
     const model = await build(
       'SELECT DISTINCT department FROM employees WHERE active = 1 GROUP BY department HAVING COUNT(*) > 2 ORDER BY department LIMIT 5'

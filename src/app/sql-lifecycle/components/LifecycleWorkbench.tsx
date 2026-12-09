@@ -1,13 +1,40 @@
 'use client';
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Background, Controls, MarkerType, ReactFlow, type Edge, type Node } from 'reactflow';
+import { Pause, Play, RotateCcw } from 'lucide-react';
+import {
+  addEdge,
+  applyEdgeChanges,
+  Background,
+  Controls,
+  MarkerType,
+  ReactFlow,
+  updateEdge,
+  type Connection,
+  type Edge,
+  type EdgeChange,
+  type Node,
+  type NodeChange,
+} from 'reactflow';
 import 'reactflow/dist/style.css';
 import type { LifecycleAnalysisResult, LifecycleDialect } from '@/lib/sql/lifecycle/types';
 import { createBrowserLifecycleWorkerClient } from '@/lib/sql/lifecycle/workerClient';
 import { getT } from '@/lib/i18n';
 import { useAppStore } from '@/lib/store';
 import styles from './LifecycleWorkbench.module.css';
+
+const NOT_APPLICABLE_OPERATIONS = new Set(['query-initialization', 'cte', 'final-result']);
+
+function formatLineRange(
+  sql: string,
+  span: { start: number; end: number },
+  lineLabel: string
+): string {
+  const lineAt = (offset: number) => sql.slice(0, offset).split('\n').length;
+  const first = lineAt(span.start);
+  const last = lineAt(span.end);
+  return first === last ? `${lineLabel} ${first}` : `${lineLabel} ${first}–${last}`;
+}
 
 export interface LifecycleWorkbenchProps {
   sql: string;
@@ -35,6 +62,8 @@ export function LifecycleWorkbench({ sql, dialect }: LifecycleWorkbenchProps) {
   } | null>(null);
   const [showSql, setShowSql] = useState(true);
   const [showDetails, setShowDetails] = useState(true);
+  const [positions, setPositions] = useState<Record<string, { x: number; y: number }>>({});
+  const [edgeList, setEdgeList] = useState<Edge[]>([]);
   const requestId = useRef(0);
 
   useEffect(() => {
@@ -79,39 +108,103 @@ export function LifecycleWorkbench({ sql, dialect }: LifecycleWorkbenchProps) {
     analysisError?.sql === sql && analysisError.dialect === dialect ? analysisError.message : null;
   const model =
     result && (result.status === 'complete' || result.status === 'partial') ? result.model : null;
-  const canRun = result?.status === 'complete' && result.model.stages.length > 0;
+  const canRun = model !== null && model.stages.length > 0;
   const playbackStatus =
     canRun && playback?.sql === sql && playback.dialect === dialect ? playback.status : null;
   const activeStage =
     model?.stages.find((stage) => stage.id === activeStageId) ?? model?.stages[0] ?? null;
   const activeIndex = model?.stages.findIndex((stage) => stage.id === activeStage?.id) ?? -1;
+  const emptyValue = NOT_APPLICABLE_OPERATIONS.has(activeStage?.operation ?? '')
+    ? t.lifecycleNotApplicable
+    : t.lifecycleUnavailableValue;
+  const stageIndexById = new Map(model?.stages.map((stage, index) => [stage.id, index]) ?? []);
   const nodes: Node[] =
-    model?.stages.map((stage, index) => ({
-      id: stage.id,
-      type: 'default',
-      position: { x: 80, y: index * 112 },
-      data: { label: `${stage.order + 1}. ${stage.operation}` },
-      className: stage.id === activeStage?.id ? styles.activeNode : undefined,
+    model?.stages.map((stage, index) => {
+      const isActive = stage.id === activeStage?.id;
+      const isDone = index < activeIndex;
+      return {
+        id: stage.id,
+        type: 'default',
+        position: positions[stage.id] ?? { x: 80, y: index * 112 },
+        data: { label: `${stage.order + 1}. ${stage.operation}` },
+        className: isActive ? styles.activeNode : isDone ? styles.doneNode : styles.idleNode,
+        style: {
+          width: 240,
+          padding: '10px 12px',
+          fontSize: 14,
+          fontWeight: isActive ? 700 : 600,
+          borderWidth: isActive ? 3 : 2,
+          borderRadius: 8,
+          background: isActive
+            ? 'color-mix(in srgb, var(--primary) 22%, var(--card))'
+            : isDone
+              ? 'color-mix(in srgb, var(--success) 16%, var(--card))'
+              : 'var(--card)',
+          color: 'var(--foreground)',
+          borderColor: isActive
+            ? 'var(--primary)'
+            : isDone
+              ? 'var(--success)'
+              : 'color-mix(in srgb, var(--foreground) 35%, var(--border))',
+        },
+      };
+    }) ?? [];
+  const edges: Edge[] = edgeList.map((edge) => {
+    const isActive = edge.source === activeStage?.id || edge.target === activeStage?.id;
+    const isDone = !isActive && (stageIndexById.get(edge.target) ?? Infinity) < activeIndex;
+    return {
+      ...edge,
+      animated: edge.target === activeStage?.id,
       style: {
-        width: 240,
-        background:
-          stage.id === activeStage?.id
-            ? 'color-mix(in srgb, var(--primary) 12%, var(--card))'
-            : 'var(--card)',
-        color: 'var(--foreground)',
-        borderColor: stage.id === activeStage?.id ? 'var(--primary)' : 'var(--border)',
+        stroke: isActive
+          ? 'var(--primary)'
+          : isDone
+            ? 'var(--success)'
+            : 'color-mix(in srgb, var(--foreground) 35%, var(--border))',
+        strokeWidth: isActive ? 4 : 2,
       },
-    })) ?? [];
-  const edges: Edge[] =
+      markerEnd: { type: MarkerType.ArrowClosed },
+    };
+  });
+
+  const baseEdges = (): Edge[] =>
     model?.stages.flatMap((stage) =>
       stage.dependencies.map((dependency) => ({
         id: `${dependency}-${stage.id}`,
         source: dependency,
         target: stage.id,
-        style: { stroke: stage.id === activeStage?.id ? 'var(--primary)' : 'var(--border)' },
-        markerEnd: { type: MarkerType.ArrowClosed },
       }))
     ) ?? [];
+
+  useEffect(() => {
+    setPositions({});
+    setEdgeList(baseEdges());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [model]);
+
+  const resetLayout = () => {
+    setPositions({});
+    setEdgeList(baseEdges());
+  };
+
+  const onNodesChange = (changes: NodeChange[]) => {
+    setPositions((current) => {
+      let next = current;
+      for (const change of changes) {
+        if (change.type === 'position' && change.position) {
+          if (next === current) next = { ...current };
+          next[change.id] = change.position;
+        }
+      }
+      return next;
+    });
+  };
+  const onEdgesChange = (changes: EdgeChange[]) =>
+    setEdgeList((current) => applyEdgeChanges(changes, current));
+  const onConnect = (connection: Connection) =>
+    setEdgeList((current) => addEdge(connection, current));
+  const onEdgeUpdate = (oldEdge: Edge, connection: Connection) =>
+    setEdgeList((current) => updateEdge(oldEdge, connection, current));
 
   useEffect(() => {
     setActiveStageId(model?.stages[0]?.id ?? null);
@@ -183,19 +276,36 @@ export function LifecycleWorkbench({ sql, dialect }: LifecycleWorkbenchProps) {
           {t.lifecycleSimulationNotice}
         </p>
         <p className="mt-2 text-sm font-medium">{dialectLabel(dialect)}</p>
-        <button
-          type="button"
-          disabled={!canRun}
-          aria-describedby={!canRun ? 'lifecycle-run-hint' : undefined}
-          onClick={togglePlayback}
-          className="mt-3 min-h-11 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {playbackStatus === 'running'
-            ? t.lifecyclePause
-            : playbackStatus === 'paused'
-              ? t.lifecycleResume
-              : t.lifecycleRun}
-        </button>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={!canRun}
+            aria-describedby={!canRun ? 'lifecycle-run-hint' : undefined}
+            onClick={togglePlayback}
+            className="inline-flex min-h-11 items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {playbackStatus === 'running' ? (
+              <Pause aria-hidden="true" className="h-4 w-4" />
+            ) : (
+              <Play aria-hidden="true" className="h-4 w-4" />
+            )}
+            {playbackStatus === 'running'
+              ? t.lifecyclePause
+              : playbackStatus === 'paused'
+                ? t.lifecycleResume
+                : t.lifecycleRun}
+          </button>
+          {model && (
+            <button
+              type="button"
+              onClick={resetLayout}
+              className="inline-flex min-h-11 items-center gap-2 rounded-md border border-border px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <RotateCcw aria-hidden="true" className="h-4 w-4" />
+              {t.lifecycleResetLayout}
+            </button>
+          )}
+        </div>
         {!canRun && (
           <p id="lifecycle-run-hint" className="mt-1 text-sm text-muted-foreground">
             {t.lifecycleRunUnavailable}
@@ -229,11 +339,11 @@ export function LifecycleWorkbench({ sql, dialect }: LifecycleWorkbenchProps) {
             </div>
           )}
           {openPanels}
-          <div className="flex min-h-0 flex-1 flex-col gap-3 lg:flex-row">
+          <div className="flex min-h-[36rem] flex-1 flex-col gap-3 lg:flex-row lg:items-stretch">
             {showSql && (
               <section
                 aria-label={t.lifecycleSqlPanel}
-                className="order-2 min-w-0 rounded-md border border-border p-3 lg:order-1 lg:w-72"
+                className="order-2 flex min-w-0 flex-col rounded-md border border-border p-3 max-lg:max-h-80 lg:order-1 lg:w-72"
               >
                 <div className="mb-2 flex items-center justify-between gap-2">
                   <h2 className="text-base font-medium">{t.lifecycleSqlPanel}</h2>
@@ -248,7 +358,7 @@ export function LifecycleWorkbench({ sql, dialect }: LifecycleWorkbenchProps) {
                 </div>
                 <pre
                   aria-label={t.lifecycleSqlQuery}
-                  className="max-h-64 overflow-auto whitespace-pre-wrap break-words text-sm"
+                  className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words text-sm"
                 >
                   <code>{renderSql(sql, activeStage?.sourceSpan)}</code>
                 </pre>
@@ -260,9 +370,9 @@ export function LifecycleWorkbench({ sql, dialect }: LifecycleWorkbenchProps) {
               aria-label={t.lifecycleCanvas}
               className="order-1 flex min-h-0 min-w-0 flex-1 flex-col gap-3 lg:order-2"
             >
-              <ol aria-label={t.lifecycleStages} className="flex gap-2 overflow-x-auto pb-2">
+              <ol aria-label={t.lifecycleStages} className="flex flex-wrap gap-2">
                 {model?.stages.map((stage) => (
-                  <li key={stage.id} className="shrink-0">
+                  <li key={stage.id} className="min-w-0">
                     <button
                       type="button"
                       aria-pressed={activeStage?.id === stage.id}
@@ -274,15 +384,21 @@ export function LifecycleWorkbench({ sql, dialect }: LifecycleWorkbenchProps) {
                   </li>
                 ))}
               </ol>
-              <div className="h-[55dvh] min-h-80 max-h-[36rem] rounded-md border border-border">
+              <div className="h-96 min-h-80 flex-1 rounded-md border border-border lg:h-auto">
                 <ReactFlow
                   nodes={nodes}
                   edges={edges}
                   fitView
                   minZoom={0.3}
                   maxZoom={1.5}
-                  nodesDraggable={false}
-                  nodesConnectable={false}
+                  nodesDraggable
+                  nodesConnectable
+                  edgesUpdatable
+                  deleteKeyCode={['Backspace', 'Delete']}
+                  onNodesChange={onNodesChange}
+                  onEdgesChange={onEdgesChange}
+                  onConnect={onConnect}
+                  onEdgeUpdate={onEdgeUpdate}
                   onNodeClick={(_, node) => selectStage(node.id)}
                 >
                   <Background />
@@ -315,20 +431,18 @@ export function LifecycleWorkbench({ sql, dialect }: LifecycleWorkbenchProps) {
                     </div>
                     <div>
                       <dt className="font-medium">{t.lifecycleSourceObjects}</dt>
-                      <dd>
-                        {activeStage.sourceObjects?.join(', ') || t.lifecycleUnavailableValue}
-                      </dd>
+                      <dd>{activeStage.sourceObjects?.join(', ') || emptyValue}</dd>
                     </div>
                     <div>
                       <dt className="font-medium">{t.lifecycleCondition}</dt>
-                      <dd>{activeStage.condition || t.lifecycleUnavailableValue}</dd>
+                      <dd className="break-words">{activeStage.condition || emptyValue}</dd>
                     </div>
                     <div>
                       <dt className="font-medium">{t.lifecycleSourceRange}</dt>
                       <dd>
                         {activeStage.sourceSpan
-                          ? `${activeStage.sourceSpan.start}–${activeStage.sourceSpan.end}`
-                          : t.lifecycleUnavailableValue}
+                          ? formatLineRange(sql, activeStage.sourceSpan, t.lifecycleLineLabel)
+                          : emptyValue}
                       </dd>
                     </div>
                   </dl>
