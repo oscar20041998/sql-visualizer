@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { proxyBackendApi } from '@/lib/backendApi';
 import { POST as postUserAuthIdentity } from '@/app/api/user/auth-identities/route';
 import { POST as postRefresh } from '@/app/api/auth/refresh/route';
+import { POST as postSignout } from '@/app/api/auth/signout/route';
 import {
   DELETE as deleteHistory,
   GET as getHistory,
@@ -18,6 +19,24 @@ afterEach(() => {
 });
 
 describe('backend API proxy', () => {
+  it('forwards signout to the backend without authorization and preserves a 204 response', async () => {
+    process.env.API_BASE_URL = 'http://localhost:8080/api';
+    const fetchMock = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) =>
+      new Response(null, { status: 204 })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const response = await postSignout(new Request('http://localhost/api/auth/signout', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer not-forwarded' },
+      body: JSON.stringify({ refreshToken: 'old-refresh' }),
+    }));
+    const [url, options] = fetchMock.mock.calls[0];
+    expect(String(url)).toBe('http://localhost:8080/api/auth/signout');
+    expect(options?.body).toBe(JSON.stringify({ refreshToken: 'old-refresh' }));
+    expect(new Headers(options?.headers).has('authorization')).toBe(false);
+    expect(response.status).toBe(204);
+  });
+
   it('forwards refresh without an application authorization header', async () => {
     process.env.API_BASE_URL = 'http://localhost:8080/api';
     const fetchMock = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) =>

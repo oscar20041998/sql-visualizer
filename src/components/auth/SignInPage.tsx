@@ -70,7 +70,10 @@ export default function SignInPage({ showGuestResume = false, onResumeGuest }: S
         </div>
 
         {/* Brand introduction — auxiliary, hidden below lg (FR-015) */}
-        <div aria-hidden="true" className="hidden select-none lg:block lg:border-l lg:border-rule lg:pl-16">
+        <div
+          aria-hidden="true"
+          className="hidden select-none lg:block lg:border-l lg:border-rule lg:pl-16"
+        >
           <div className="space-y-8">
             <div className="inline-flex h-12 w-12 items-center justify-center rounded-lg bg-primary/10 text-primary">
               <Database size={22} />

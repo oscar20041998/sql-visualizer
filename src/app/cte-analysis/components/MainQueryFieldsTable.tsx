@@ -166,7 +166,9 @@ export default function MainQueryFieldsTable({ fields, t }: MainQueryFieldsTable
                           {field.alias}
                         </span>
                       ) : (
-                        <span className="text-xs text-muted-foreground italic">{t.comparisonNone}</span>
+                        <span className="text-xs text-muted-foreground italic">
+                          {t.comparisonNone}
+                        </span>
                       )}
                     </td>
                     <td className="px-4 py-3 border-r border-border/30">
@@ -175,7 +177,9 @@ export default function MainQueryFieldsTable({ fields, t }: MainQueryFieldsTable
                           {field.sourceTable}
                         </span>
                       ) : (
-                        <span className="text-xs text-muted-foreground italic">{t.comparisonNone}</span>
+                        <span className="text-xs text-muted-foreground italic">
+                          {t.comparisonNone}
+                        </span>
                       )}
                     </td>
                     <td className="px-4 py-3 border-r border-border/30">

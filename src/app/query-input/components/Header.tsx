@@ -132,7 +132,9 @@ export const Header: React.FC<HeaderProps> = ({ t }) => {
   return (
     <div className="min-w-0">
       <h1 className="flex items-center gap-2 text-page-title text-foreground">
-        <span className="floating-header-icon"><Code2 size={20} aria-hidden /></span>
+        <span className="floating-header-icon">
+          <Code2 size={20} aria-hidden />
+        </span>
         {t.queryInputTitle}
       </h1>
       <ol
@@ -144,7 +146,11 @@ export const Header: React.FC<HeaderProps> = ({ t }) => {
             {index > 0 && (
               <ChevronRight size={12} className="text-muted-foreground/60" aria-hidden />
             )}
-            <span className={`whitespace-nowrap ${index === 0 ? 'font-medium text-primary' : 'text-muted-foreground'}`}>{step}</span>
+            <span
+              className={`whitespace-nowrap ${index === 0 ? 'font-medium text-primary' : 'text-muted-foreground'}`}
+            >
+              {step}
+            </span>
           </li>
         ))}
       </ol>

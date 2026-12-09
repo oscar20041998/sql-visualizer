@@ -1320,11 +1320,7 @@ export const SmartSQLEditor: React.FC<{
             : 'flex min-h-0 flex-1 flex-col gap-3 px-4'
         }
       >
-        <div
-          className={`relative flex min-h-0 min-w-0 flex-1 ${
-            isWorkbench ? '' : 'flex-col'
-          }`}
-        >
+        <div className={`relative flex min-h-0 min-w-0 flex-1 ${isWorkbench ? '' : 'flex-col'}`}>
           {!isWorkbench && <LintingAlerts sql={state.currentSql} collapsible />}
 
           {/* Editor Container */}

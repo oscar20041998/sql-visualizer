@@ -18,7 +18,9 @@ export const EmptyStateTips: React.FC<EmptyStateTipsProps> = ({ tips, t }) => {
   const tooltipRef = useRef<HTMLDivElement>(null);
   const hovering = useRef(false);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [position, setPosition] = useState<{ left: number; top: number; maxHeight: number } | null>(null);
+  const [position, setPosition] = useState<{ left: number; top: number; maxHeight: number } | null>(
+    null
+  );
   const tooltipId = useId();
 
   useLayoutEffect(() => {
@@ -83,9 +85,12 @@ export const EmptyStateTips: React.FC<EmptyStateTipsProps> = ({ tips, t }) => {
     };
   }, [isOpen]);
 
-  useEffect(() => () => {
-    if (closeTimer.current) clearTimeout(closeTimer.current);
-  }, []);
+  useEffect(
+    () => () => {
+      if (closeTimer.current) clearTimeout(closeTimer.current);
+    },
+    []
+  );
 
   const handleMouseEnter = () => {
     if (closeTimer.current) clearTimeout(closeTimer.current);
@@ -124,32 +129,33 @@ export const EmptyStateTips: React.FC<EmptyStateTipsProps> = ({ tips, t }) => {
       >
         <Info size={15} aria-hidden="true" />
       </button>
-      {isOpen && createPortal(
-        <div
-          ref={tooltipRef}
-          id={tooltipId}
-          role="tooltip"
-          onMouseEnter={handleMouseEnter}
-          onMouseLeave={handleMouseLeave}
-          style={{
-            left: position?.left,
-            top: position?.top,
-            maxHeight: position?.maxHeight,
-            visibility: position ? 'visible' : 'hidden',
-          }}
-          className="fixed z-[110] overflow-y-auto rounded-md border border-border bg-card p-3 text-foreground shadow-lg"
-        >
-          <p className="text-sm font-semibold">{t.tipsTitle}</p>
-          <ul className="mt-2 space-y-2">
-            {tips.map((tip) => (
-              <li key={tip} className="text-xs leading-relaxed text-muted-foreground">
-                {tip}
-              </li>
-            ))}
-          </ul>
-        </div>,
-        document.body
-      )}
+      {isOpen &&
+        createPortal(
+          <div
+            ref={tooltipRef}
+            id={tooltipId}
+            role="tooltip"
+            onMouseEnter={handleMouseEnter}
+            onMouseLeave={handleMouseLeave}
+            style={{
+              left: position?.left,
+              top: position?.top,
+              maxHeight: position?.maxHeight,
+              visibility: position ? 'visible' : 'hidden',
+            }}
+            className="fixed z-[110] overflow-y-auto rounded-md border border-border bg-card p-3 text-foreground shadow-lg"
+          >
+            <p className="text-sm font-semibold">{t.tipsTitle}</p>
+            <ul className="mt-2 space-y-2">
+              {tips.map((tip) => (
+                <li key={tip} className="text-xs leading-relaxed text-muted-foreground">
+                  {tip}
+                </li>
+              ))}
+            </ul>
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

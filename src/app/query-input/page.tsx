@@ -1062,6 +1062,17 @@ export default function QueryInputContent() {
                             analyzeDescription={t.unifiedAnalyzeHint}
                             t={t}
                           />
+                          <button
+                            type="button"
+                            disabled={!sqlDraft.trim()}
+                            onClick={() => {
+                              setRawSql(sqlDraft);
+                              router.push('/sql-lifecycle');
+                            }}
+                            className="mt-2 rounded-md border border-border px-3 py-2 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            {t.lifecycleOpen}
+                          </button>
                           {statementChoice && renderStatementChoice()}
                         </>
                       ),

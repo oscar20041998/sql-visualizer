@@ -83,17 +83,13 @@ function MetricCard({
         />
       )}
       <div className="flex items-center justify-between gap-3">
-        <span className="text-xs font-medium text-muted-foreground">
-          {label}
-        </span>
+        <span className="text-xs font-medium text-muted-foreground">{label}</span>
         <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded bg-muted">
           <Icon size={14} style={{ color: accentColor }} />
         </div>
       </div>
       <div className="min-w-0 pr-4">
-        <span className="text-2xl font-semibold text-foreground tabular-nums">
-          {value}
-        </span>
+        <span className="text-2xl font-semibold text-foreground tabular-nums">{value}</span>
         {subtitle && <p className="text-xs text-muted-foreground mt-1">{subtitle}</p>}
       </div>
     </div>

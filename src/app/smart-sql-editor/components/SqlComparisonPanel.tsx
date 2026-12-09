@@ -161,13 +161,18 @@ export default function SqlComparisonPanel({
   // The analysis lib produces English limitation sentences (they also feed the AI
   // prompt context); map the known ones to the active locale and pass the rest through.
   const limitationText = (limitation: string): string => {
-    if (limitation === LIMITATION_EMPTY_STATEMENT) return t.comparisonLimitationBothStatementsRequired;
-    const syntax = /^(Before|After) SQL: The SQL could not be parsed for the selected dialect(?: \(line (\d+), column (\d+)\))?\.$/.exec(limitation);
+    if (limitation === LIMITATION_EMPTY_STATEMENT)
+      return t.comparisonLimitationBothStatementsRequired;
+    const syntax =
+      /^(Before|After) SQL: The SQL could not be parsed for the selected dialect(?: \(line (\d+), column (\d+)\))?\.$/.exec(
+        limitation
+      );
     if (syntax) {
       const side = syntax[1] === 'Before' ? t.comparisonBefore : t.comparisonAfter;
-      const location = syntax[2] && syntax[3]
-        ? ` ${t.comparisonSyntaxLocation.replace('{line}', syntax[2]).replace('{column}', syntax[3])}`
-        : '';
+      const location =
+        syntax[2] && syntax[3]
+          ? ` ${t.comparisonSyntaxLocation.replace('{line}', syntax[2]).replace('{column}', syntax[3])}`
+          : '';
       return `${side}: ${t.comparisonSyntaxInvalid}${location}`;
     }
     return limitation;
@@ -592,7 +597,9 @@ export default function SqlComparisonPanel({
                           <div className="space-y-2">
                             <div className="flex flex-wrap items-center gap-3">
                               <p role="status">
-                                {result.ai.retrying ? t.comparisonAiRecovering : t.comparisonAiLoading}
+                                {result.ai.retrying
+                                  ? t.comparisonAiRecovering
+                                  : t.comparisonAiLoading}
                               </p>
                               {onCancelAi && (
                                 <button

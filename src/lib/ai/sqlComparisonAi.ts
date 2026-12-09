@@ -123,7 +123,9 @@ function prepareSqlComparisonRequest(
     renderPrompt(SQL_COMPARISON_PROMPTS.review, {
       ...sqlComparisonReviewParams(requestSnapshot, locale, facts),
       lengthInstruction: 'one or two short sentences',
-    })[0].content + COMPLETE_RESPONSE_INSTRUCTION + (retry
+    })[0].content +
+    COMPLETE_RESPONSE_INSTRUCTION +
+    (retry
       ? '\nPrevious response was invalid. Generate a fresh complete object. Keep each explanation to one short sentence and quote SQL exactly in evidence.'
       : '');
   const fixedPrompt = buildRequestPrompt({ ...snapshot, beforeSql: '', afterSql: '' });
@@ -141,8 +143,11 @@ function prepareSqlComparisonRequest(
   return {
     prompt: buildRequestPrompt({ ...snapshot, beforeSql, afterSql }),
     maxOutputTokens: budget.maxOutputTokens,
-    inputTruncated: before.truncated || after.truncated ||
-      beforeSql.length > MAX_SQL_CHARS || afterSql.length > MAX_SQL_CHARS ||
+    inputTruncated:
+      before.truncated ||
+      after.truncated ||
+      beforeSql.length > MAX_SQL_CHARS ||
+      afterSql.length > MAX_SQL_CHARS ||
       comparisonFactsText(facts).length > MAX_FACTS_CHARS,
   };
 }
@@ -313,8 +318,10 @@ export function parseSqlComparisonAiResponse(
         .replace(/^`|`$/g, '')
         .replace(/^[^:`]{1,20}:\s*/, '')
         .replace(/[.;]+$/, '');
-      return quote.length > 0 &&
-        (snapshot.beforeSql.includes(quote) || snapshot.afterSql.includes(quote));
+      return (
+        quote.length > 0 &&
+        (snapshot.beforeSql.includes(quote) || snapshot.afterSql.includes(quote))
+      );
     });
   if (!groundedEvidence.length) {
     throw invalidResponse(
@@ -345,7 +352,8 @@ export async function requestSqlComparisonExplanation(
   onRetry: () => void = () => {}
 ): Promise<SqlComparisonAiAssessment> {
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    if (signal?.aborted) throw new SqlComparisonAiError('cancelled', 'The AI request was cancelled.');
+    if (signal?.aborted)
+      throw new SqlComparisonAiError('cancelled', 'The AI request was cancelled.');
     let raw: string;
     let inputTruncated: boolean;
     try {
@@ -376,7 +384,8 @@ export async function requestSqlComparisonExplanation(
           : 'The AI request failed.'
       );
     }
-    if (signal?.aborted) throw new SqlComparisonAiError('cancelled', 'The AI request was cancelled.');
+    if (signal?.aborted)
+      throw new SqlComparisonAiError('cancelled', 'The AI request was cancelled.');
     try {
       return { ...parseSqlComparisonAiResponse(raw, snapshot), inputTruncated };
     } catch (error) {

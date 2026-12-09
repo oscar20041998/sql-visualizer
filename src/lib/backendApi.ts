@@ -7,7 +7,8 @@ type BackendMethod = 'GET' | 'POST' | 'PATCH' | 'DELETE';
 export async function proxyBackendApi(
   request: Request,
   endpoint: string,
-  method: BackendMethod
+  method: BackendMethod,
+  options?: { forwardAuthorization?: boolean }
 ): Promise<Response> {
   const configuredBaseUrl = process.env.API_BASE_URL?.trim();
   if (!configuredBaseUrl) {
@@ -35,7 +36,9 @@ export async function proxyBackendApi(
   const contentType = request.headers.get('content-type');
   const authorization = request.headers.get('authorization');
   if (contentType) headers.set('content-type', contentType);
-  if (authorization) headers.set('authorization', authorization);
+  if (authorization && options?.forwardAuthorization !== false) {
+    headers.set('authorization', authorization);
+  }
 
   let body: string | undefined;
   if (method !== 'GET' && method !== 'DELETE') {

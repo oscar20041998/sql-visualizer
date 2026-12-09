@@ -86,10 +86,7 @@ function renderHighlighted(text: string): React.ReactNode {
     const isIdentifier =
       part.startsWith('`') || part.startsWith("'") || (part.length > 0 && part.includes('_'));
     return isIdentifier ? (
-      <code
-        key={index}
-        className="rounded bg-primary/10 px-1 font-mono text-[0.9em] text-primary"
-      >
+      <code key={index} className="rounded bg-primary/10 px-1 font-mono text-[0.9em] text-primary">
         {part}
       </code>
     ) : (
@@ -377,9 +374,7 @@ const AssistantTurnBody: React.FC<{ turn: ExplainTurn; t: Translations }> = ({ t
               key={`source-${index}`}
               className="inline-flex flex-col rounded border border-border bg-muted/60 px-2.5 py-1 text-xs"
             >
-              <span className="font-mono font-semibold text-primary">
-                {source.name}
-              </span>
+              <span className="font-mono font-semibold text-primary">{source.name}</span>
               <span
                 className={
                   source.purpose === 'unknown'
@@ -946,9 +941,7 @@ export const AiSqlExplainer: React.FC<AiSqlExplainerProps> = ({ sql, optimizatio
 
               {optimizationResult && !isRunning && (
                 <div className="mb-3 rounded-lg border border-border bg-muted/40 p-3.5">
-                  <p className="text-xs font-semibold text-primary">
-                    {t.optimizationResultsTitle}
-                  </p>
+                  <p className="text-xs font-semibold text-primary">{t.optimizationResultsTitle}</p>
                   <p className="mt-2 text-sm leading-relaxed text-foreground">
                     {optimizationResult.analysis || t.aiExplainerNoContent}
                   </p>

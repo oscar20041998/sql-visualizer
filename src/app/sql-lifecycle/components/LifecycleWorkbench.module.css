@@ -1,0 +1,18 @@
+.activeNode {
+  box-shadow: var(--glow-primary);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .activeNode {
+    animation: stage-arrival 300ms ease-out;
+  }
+}
+
+@keyframes stage-arrival {
+  from {
+    opacity: 0.6;
+  }
+  to {
+    opacity: 1;
+  }
+}

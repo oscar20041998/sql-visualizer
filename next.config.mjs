@@ -1,4 +1,9 @@
+import { createRequire } from 'node:module';
 import { imageHosts } from './image-hosts.config.mjs';
+
+const require = createRequire(import.meta.url);
+const webpackModule = require('next/dist/compiled/webpack/webpack');
+webpackModule.init();
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
@@ -36,9 +41,17 @@ const nextConfig = {
   webpack(
     config,
     {
-      dev: dev
+      dev,
+      isServer,
     }
   ) {
+    if (!isServer) {
+      config.plugins.push(
+        new webpackModule.webpack.IgnorePlugin({
+          resourceRegExp: /^node:fs\/promises$/,
+        })
+      );
+    }
     config.module.rules.push({
       test: /\.(jsx|tsx)$/,
       exclude: [/node_modules/],

@@ -73,7 +73,9 @@ export default function CTEAnalysisContent() {
       <header className="floating-header mb-5 flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
         <div>
           <h1 className="text-page-title text-foreground flex items-center gap-2">
-            <span className="floating-header-icon"><Layers size={20} aria-hidden /></span>
+            <span className="floating-header-icon">
+              <Layers size={20} aria-hidden />
+            </span>
             {t.cteTitle}
           </h1>
           <p className="text-sm text-muted-foreground mt-1">{t.cteSubtitle}</p>

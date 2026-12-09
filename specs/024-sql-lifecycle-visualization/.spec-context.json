@@ -1,0 +1,36 @@
+{
+  "workflow": "speckit",
+  "specName": "SQL Lifecycle Visualization",
+  "branch": "develop",
+  "currentStep": "tasks",
+  "status": "ready-to-implement",
+  "history": [
+    {
+      "step": "plan",
+      "substep": null,
+      "kind": "start",
+      "by": "extension",
+      "at": "2026-11-30T16:12:14.896Z"
+    },
+    {
+      "step": "tasks",
+      "substep": null,
+      "kind": "start",
+      "by": "extension",
+      "at": "2026-11-30T16:36:59.990Z"
+    },
+    {
+      "step": "tasks",
+      "substep": null,
+      "kind": "complete",
+      "by": "extension",
+      "at": "2026-11-30T16:40:08.128Z"
+    }
+  ],
+  "telemetryInstanceId": "2e71d0c9-c96d-4a92-8529-cd217fa87412",
+  "concerns": [
+    {
+      "note": "Oracle parser planning gate remains blocked; only feasibility tasks T001-T006 may begin until T006 passes."
+    }
+  ]
+}

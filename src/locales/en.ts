@@ -12,7 +12,39 @@ const en = {
   navCTEAnalysis: 'CTE Analysis',
   navGuideline: 'Guideline',
   navDatabaseAssistant: 'Database AI Assistant',
+  navSqlLifecycle: 'SQL Lifecycle',
   navSettings: 'Settings',
+
+  // SQL Lifecycle
+  lifecycleTitle: 'SQL Lifecycle',
+  lifecycleSimulationNotice:
+    'Logical simulation only — this does not execute SQL or connect to a database.',
+  lifecycleAnalyzing: 'Analyzing query…',
+  lifecycleEmpty: 'Enter a SELECT query to inspect its lifecycle.',
+  lifecycleInvalidAction: 'Return to the query editor to revise the SQL.',
+  lifecyclePartial: 'Partial analysis: some semantics are unavailable.',
+  lifecycleCancelled: 'Analysis cancelled.',
+  lifecycleStages: 'Lifecycle stages',
+  lifecycleSqlQuery: 'SQL query',
+  lifecycleUnavailable: 'Lifecycle analysis failed.',
+  lifecycleOpen: 'Inspect SQL lifecycle',
+  lifecycleCanvas: 'Lifecycle canvas',
+  lifecycleSqlPanel: 'SQL panel',
+  lifecycleDetailsPanel: 'Stage details',
+  lifecycleCloseSqlPanel: 'Close SQL panel',
+  lifecycleOpenSqlPanel: 'Open SQL panel',
+  lifecycleCloseDetailsPanel: 'Close stage details',
+  lifecycleOpenDetailsPanel: 'Open stage details',
+  lifecycleSelectedStage: 'Operation',
+  lifecycleSourceObjects: 'Source objects',
+  lifecycleCondition: 'Condition',
+  lifecycleSourceRange: 'SQL range',
+  lifecycleUnavailableValue: 'Unavailable',
+  lifecycleNoStages: 'No stages are available for this query.',
+  lifecycleRun: 'Run lifecycle',
+  lifecyclePause: 'Pause lifecycle',
+  lifecycleResume: 'Resume lifecycle',
+  lifecycleRunUnavailable: 'Run is available after complete analysis with at least one stage.',
 
   // Query Input
   queryInputTitle: 'Query Input',
@@ -2047,6 +2079,8 @@ const en = {
   authLastLoginNoRecord: 'No previous login recorded',
   authLastLoginUnavailable: 'Login time unavailable',
   authSignOutSuccess: 'Successfully signed out.',
+  authSignOutUnconfirmed: 'Signed out locally, but the server did not confirm session revocation.',
+  authSignOutCookieUnconfirmed: 'Signed out locally, but the server session cookie could not be cleared.',
 
   signInBrandTitle: 'SQL Visualizer',
   signInBrandTagline:

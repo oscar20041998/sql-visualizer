@@ -58,8 +58,11 @@ export function ObjectAiPanel({ facts, t }: { facts: ObjectAiFacts; t: Translati
     endpoint = null;
   }
   const origin = endpoint?.origin ?? null;
-  const local = config.provider === 'ollama' &&
-    (endpoint?.hostname === 'localhost' || endpoint?.hostname === '127.0.0.1' || endpoint?.hostname === '[::1]');
+  const local =
+    config.provider === 'ollama' &&
+    (endpoint?.hostname === 'localhost' ||
+      endpoint?.hostname === '127.0.0.1' ||
+      endpoint?.hostname === '[::1]');
 
   useEffect(() => {
     request.current += 1;
@@ -69,7 +72,12 @@ export function ObjectAiPanel({ facts, t }: { facts: ObjectAiFacts; t: Translati
     setFailed(false);
     setLoading(false);
     const savedConsent = useAppStore.getState().objectAiConsent;
-    if (savedConsent && (savedConsent.provider !== config.provider || savedConsent.origin !== origin || savedConsent.owner !== currentSessionOwner())) {
+    if (
+      savedConsent &&
+      (savedConsent.provider !== config.provider ||
+        savedConsent.origin !== origin ||
+        savedConsent.owner !== currentSessionOwner())
+    ) {
       setConsent(null);
     }
     return () => {
@@ -97,7 +105,12 @@ export function ObjectAiPanel({ facts, t }: { facts: ObjectAiFacts; t: Translati
 
   const send = async () => {
     const latest = useAppStore.getState().settings.aiConfig;
-    if (!origin || latest !== config || currentSessionOwner() !== owner || isCapabilityLockedForGuest('sql-explainer')) {
+    if (
+      !origin ||
+      latest !== config ||
+      currentSessionOwner() !== owner ||
+      isCapabilityLockedForGuest('sql-explainer')
+    ) {
       setConfirming(false);
       setFailed(true);
       return;
@@ -112,7 +125,9 @@ export function ObjectAiPanel({ facts, t }: { facts: ObjectAiFacts; t: Translati
     try {
       const response = await generateWithAI(config, {
         messages: [
-          ...renderPrompt(OBJECT_AI_PROMPTS.system, { language: locale === 'vi' ? 'Vietnamese' : 'English' }),
+          ...renderPrompt(OBJECT_AI_PROMPTS.system, {
+            language: locale === 'vi' ? 'Vietnamese' : 'English',
+          }),
           ...renderPrompt(OBJECT_AI_PROMPTS.facts, { facts: factText }),
         ],
         signal: abort.signal,
@@ -141,7 +156,12 @@ export function ObjectAiPanel({ facts, t }: { facts: ObjectAiFacts; t: Translati
         onClick={() => {
           if (!origin) {
             setFailed(true);
-          } else if (local || (consent?.owner === currentSessionOwner() && consent.provider === config.provider && consent.origin === origin)) {
+          } else if (
+            local ||
+            (consent?.owner === currentSessionOwner() &&
+              consent.provider === config.provider &&
+              consent.origin === origin)
+          ) {
             void send();
           } else {
             setConfirming(true);
@@ -152,25 +172,48 @@ export function ObjectAiPanel({ facts, t }: { facts: ObjectAiFacts; t: Translati
       </button>
       {confirming && origin && (
         <div role="group" aria-label={t.objectAiConfirmTitle} className="space-y-2">
-          <p>{t.objectAiConfirmProvider}: {config.provider} ({origin})</p>
+          <p>
+            {t.objectAiConfirmProvider}: {config.provider} ({origin})
+          </p>
           <p>{t.objectAiScope}</p>
           <div className="flex flex-wrap gap-2">
-            <button type="button" className="min-h-11 rounded-md border border-border px-3" onClick={() => setConfirming(false)}>{t.objectAiCancel}</button>
-            <button type="button" className="min-h-11 rounded-md bg-primary px-3 text-primary-foreground" onClick={() => {
-              if (currentSessionOwner() !== owner || useAppStore.getState().settings.aiConfig !== config || isCapabilityLockedForGuest('sql-explainer')) {
-                setConfirming(false);
-                setFailed(true);
-                return;
-              }
-              setConsent({ owner, provider: config.provider, origin });
-              void send();
-            }}>{t.objectAiConfirmSend}</button>
+            <button
+              type="button"
+              className="min-h-11 rounded-md border border-border px-3"
+              onClick={() => setConfirming(false)}
+            >
+              {t.objectAiCancel}
+            </button>
+            <button
+              type="button"
+              className="min-h-11 rounded-md bg-primary px-3 text-primary-foreground"
+              onClick={() => {
+                if (
+                  currentSessionOwner() !== owner ||
+                  useAppStore.getState().settings.aiConfig !== config ||
+                  isCapabilityLockedForGuest('sql-explainer')
+                ) {
+                  setConfirming(false);
+                  setFailed(true);
+                  return;
+                }
+                setConsent({ owner, provider: config.provider, origin });
+                void send();
+              }}
+            >
+              {t.objectAiConfirmSend}
+            </button>
           </div>
         </div>
       )}
       {loading && <p role="status">{t.analyzing}</p>}
       {failed && <p role="alert">{t.objectAiFailed}</p>}
-      {answer && <div className="break-words"><p className="font-medium">{t.objectAiGenerated}</p><AiMessageContent content={answer} /></div>}
+      {answer && (
+        <div className="break-words">
+          <p className="font-medium">{t.objectAiGenerated}</p>
+          <AiMessageContent content={answer} />
+        </div>
+      )}
     </section>
   );
 }

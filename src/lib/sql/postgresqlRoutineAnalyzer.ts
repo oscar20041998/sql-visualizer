@@ -24,9 +24,7 @@ export async function analyzePostgresqlRoutine(
   const columns = bodies[0].colId();
   const identifier = columns.length === 1 ? columns[0].identifier() : null;
   const literal = bodies[0].stringConst() ?? identifier?.stringConst();
-  const string = literal?.anysconst().length === 1
-    ? literal.anysconst(0)
-    : identifier?.anysconst();
+  const string = literal?.anysconst().length === 1 ? literal.anysconst(0) : identifier?.anysconst();
   const begin = string?.BeginDollarStringConstant()?.getText();
   const end = string?.EndDollarStringConstant()?.getText();
   const languageContext = languages[0].nonReservedWordOrStringConst();
@@ -43,12 +41,21 @@ export async function analyzePostgresqlRoutine(
   ) {
     return null;
   }
-  const provenParameters = parameters.filter((parameter): parameter is string => parameter !== null);
+  const provenParameters = parameters.filter(
+    (parameter): parameter is string => parameter !== null
+  );
   if (routine.KW_FUNCTION()) {
     const type = routine.funcType();
     const returnType = type && sourceText(sql, type);
     if (!returnType) return null;
-    return { status: 'partial', kind: 'function', name, parameters: provenParameters, returnType, body };
+    return {
+      status: 'partial',
+      kind: 'function',
+      name,
+      parameters: provenParameters,
+      returnType,
+      body,
+    };
   }
   if (routine.KW_PROCEDURE()) {
     return { status: 'partial', kind: 'procedure', name, parameters: provenParameters, body };

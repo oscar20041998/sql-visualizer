@@ -250,6 +250,12 @@ This command requires Ollama to be running and the local `src/lib/ai/document_ch
 
 ### Google and Microsoft sign-in status
 
+Signing out revokes the application's current refresh token through the backend and clears the local
+session. If the backend cannot confirm revocation, the app still signs out locally and displays a
+warning. Already-issued access tokens remain valid on the server until they expire. Signing out of
+this application does not sign you out of Google or Microsoft. If the server session cookie cannot
+be cleared, a separate warning is shown.
+
 The Google and Microsoft buttons and callback UI remain in place, but OAuth sign-in is currently
 blocked: the backend does not yet expose an official endpoint that verifies a provider token and
 issues this application's JWT. Completing provider consent does not sign the user into the

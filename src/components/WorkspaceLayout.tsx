@@ -9,6 +9,7 @@ import { getApiActivity, getServerApiActivity, subscribeApiActivity } from '@/li
 const WORKSPACE_ROUTES = new Set([
   '/query-input',
   '/query-history',
+  '/sql-lifecycle',
   '/smart-sql-editor',
   '/sql-metrics-dashboard',
   '/relationship-graph-visualizer',

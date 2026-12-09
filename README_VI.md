@@ -248,6 +248,11 @@ Lệnh này yêu cầu Ollama chạy và dump nguồn `src/lib/ai/document_chunk
 
 ### Trạng thái đăng nhập Google và Microsoft
 
+Khi đăng xuất, ứng dụng gửi refresh token hiện tại đến backend để thu hồi và xóa phiên cục bộ.
+Nếu backend không xác nhận thu hồi, ứng dụng vẫn đăng xuất cục bộ và hiển thị cảnh báo. Access token
+đã cấp vẫn có hiệu lực trên server đến khi hết hạn. Thao tác này không đăng xuất tài khoản Google
+hoặc Microsoft. Nếu không xóa được cookie phiên trên máy chủ, ứng dụng hiển thị cảnh báo riêng.
+
 Các nút Google/Microsoft và giao diện callback vẫn được giữ, nhưng đăng nhập OAuth hiện bị chặn:
 backend chưa có endpoint chính thức để xác minh token của nhà cung cấp và cấp JWT của ứng dụng.
 Hoàn tất màn hình đồng ý của nhà cung cấp không đồng nghĩa đã đăng nhập vào ứng dụng. Không dùng

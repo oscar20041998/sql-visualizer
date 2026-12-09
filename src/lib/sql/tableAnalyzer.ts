@@ -10,7 +10,13 @@ export interface TableAnalysis {
 }
 
 export interface TableDetails {
-  columns: { name: string; nullable: string | null; defaultValue: string | null; identity: string | null; comment: string | null }[];
+  columns: {
+    name: string;
+    nullable: string | null;
+    defaultValue: string | null;
+    identity: string | null;
+    comment: string | null;
+  }[];
   constraints: { type: string; name: string | null; columns: string[]; reference: string | null }[];
   indexes: { name: string | null; type: string; columns: string[] }[];
   options: { name: string; value: string }[];
@@ -31,7 +37,9 @@ function identifier(value: unknown): string | null {
 
 function columnNames(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
-  return value.map((item) => identifier(record(item)?.column)).filter((name): name is string => !!name);
+  return value
+    .map((item) => identifier(record(item)?.column))
+    .filter((name): name is string => !!name);
 }
 
 function referenceText(value: unknown): string | null {
@@ -42,12 +50,15 @@ function referenceText(value: unknown): string | null {
   const schema = identifier(table?.db);
   const columns = columnNames(reference?.definition);
   const actions = Array.isArray(reference?.on_action)
-    ? reference.on_action.map((item) => {
-        const action = record(item);
-        const value = record(action?.value);
-        return typeof action?.type === 'string' && typeof value?.value === 'string'
-          ? `${action.type.toUpperCase()} ${value.value.toUpperCase()}` : '';
-      }).filter(Boolean)
+    ? reference.on_action
+        .map((item) => {
+          const action = record(item);
+          const value = record(action?.value);
+          return typeof action?.type === 'string' && typeof value?.value === 'string'
+            ? `${action.type.toUpperCase()} ${value.value.toUpperCase()}`
+            : '';
+        })
+        .filter(Boolean)
     : [];
   return `${schema ? `${schema}.` : ''}${name}${columns.length ? ` (${columns.join(', ')})` : ''}${actions.length ? ` ${actions.join(' ')}` : ''}`;
 }
@@ -67,18 +78,34 @@ export function nodeTableDetails(
       const nullable = record(definition.nullable);
       const defaultValue = record(definition.default_val)?.value;
       const comment = record(record(definition.comment)?.value);
-      const identity = typeof definition.auto_increment === 'string' ? definition.auto_increment
-        : identifier(definition.generated_by_default);
+      const identity =
+        typeof definition.auto_increment === 'string'
+          ? definition.auto_increment
+          : identifier(definition.generated_by_default);
       details.columns.push({
         name,
         nullable: typeof nullable?.value === 'string' ? nullable.value.toUpperCase() : null,
-        defaultValue: defaultValue && typeof defaultValue === 'object' ? renderExpression(defaultValue) : null,
+        defaultValue:
+          defaultValue && typeof defaultValue === 'object' ? renderExpression(defaultValue) : null,
         identity: identity?.toUpperCase() ?? null,
         comment: typeof comment?.value === 'string' ? comment.value : null,
       });
-      if (definition.primary_key) details.constraints.push({ type: 'PRIMARY KEY', name: null, columns: [name], reference: null });
-      if (definition.unique) details.constraints.push({ type: 'UNIQUE', name: null, columns: [name], reference: null });
-      if (definition.reference_definition) details.constraints.push({ type: 'FOREIGN KEY', name: null, columns: [name], reference: referenceText(definition.reference_definition) });
+      if (definition.primary_key)
+        details.constraints.push({
+          type: 'PRIMARY KEY',
+          name: null,
+          columns: [name],
+          reference: null,
+        });
+      if (definition.unique)
+        details.constraints.push({ type: 'UNIQUE', name: null, columns: [name], reference: null });
+      if (definition.reference_definition)
+        details.constraints.push({
+          type: 'FOREIGN KEY',
+          name: null,
+          columns: [name],
+          reference: referenceText(definition.reference_definition),
+        });
     } else if (
       definition.resource === 'constraint' &&
       typeof definition.constraint_type === 'string' &&
@@ -89,7 +116,10 @@ export function nodeTableDetails(
         type: 'UNIQUE INDEX',
         columns: columnNames(definition.definition),
       });
-    } else if (definition.resource === 'constraint' && typeof definition.constraint_type === 'string') {
+    } else if (
+      definition.resource === 'constraint' &&
+      typeof definition.constraint_type === 'string'
+    ) {
       details.constraints.push({
         type: definition.constraint_type.toUpperCase(),
         name: identifier(definition.constraint),
@@ -98,8 +128,12 @@ export function nodeTableDetails(
       });
     } else if (definition.resource === 'index') {
       const indexType = record(definition.index_type);
-      const algorithm = typeof indexType?.type === 'string' ? indexType.type
-        : typeof definition.index_type === 'string' ? definition.index_type : null;
+      const algorithm =
+        typeof indexType?.type === 'string'
+          ? indexType.type
+          : typeof definition.index_type === 'string'
+            ? definition.index_type
+            : null;
       details.indexes.push({
         name: identifier(definition.index),
         type: `${typeof definition.keyword === 'string' ? definition.keyword.toUpperCase() : 'INDEX'}${algorithm ? ` USING ${algorithm.toUpperCase()}` : ''}`,
@@ -147,17 +181,31 @@ async function analyzeOracleTable(sql: string): Promise<TableAnalysis | null> {
     const item = record(raw);
     const definition = record(item?.constraint);
     const reference = record(item?.reference) ?? record(definition?.reference);
-    const type = reference ? 'FOREIGN KEY' : definition?.primary_key ? 'PRIMARY KEY' : definition?.unique ? 'UNIQUE' : null;
+    const type = reference
+      ? 'FOREIGN KEY'
+      : definition?.primary_key
+        ? 'PRIMARY KEY'
+        : definition?.unique
+          ? 'UNIQUE'
+          : null;
     if (!type) return;
     const object = record(reference?.object);
     const refName = typeof object?.name === 'string' ? object.name : null;
     const refSchema = typeof object?.schema === 'string' ? `${object.schema}.` : '';
-    const refColumns = Array.isArray(reference?.columns) ? reference.columns.filter((value): value is string => typeof value === 'string') : [];
+    const refColumns = Array.isArray(reference?.columns)
+      ? reference.columns.filter((value): value is string => typeof value === 'string')
+      : [];
     details.constraints.push({
       type,
       name: typeof item?.name === 'string' ? item.name : null,
-      columns: columnName ? [columnName] : Array.isArray(definition?.columns) ? definition.columns.filter((value): value is string => typeof value === 'string') : [],
-      reference: refName ? `${refSchema}${refName}${refColumns.length ? ` (${refColumns.join(', ')})` : ''}` : null,
+      columns: columnName
+        ? [columnName]
+        : Array.isArray(definition?.columns)
+          ? definition.columns.filter((value): value is string => typeof value === 'string')
+          : [],
+      reference: refName
+        ? `${refSchema}${refName}${refColumns.length ? ` (${refColumns.join(', ')})` : ''}`
+        : null,
     });
   };
   for (const property of table.relational_properties) {
@@ -200,7 +248,14 @@ async function analyzeOracleTable(sql: string): Promise<TableAnalysis | null> {
     constraints.forEach((constraint) => addConstraint(constraint, column.name as string));
   }
   if (columns.length === 0) return null;
-  return { status: 'partial', kind: 'table', name: name.name, schema: name.schema, columns, details };
+  return {
+    status: 'partial',
+    kind: 'table',
+    name: name.name,
+    schema: name.schema,
+    columns,
+    details,
+  };
 }
 
 export async function analyzeTable(
@@ -258,8 +313,12 @@ export async function analyzeTable(
             ? ''
             : `(${column.length}${column.scale === null ? '' : `,${column.scale}`})`),
     })),
-    details: statement ? nodeTableDetails(statement, (expression) =>
-      parser.exprToSQL(expression, { database: dialect === 'sqlserver' ? 'TransactSQL' : dialect })
-    ) : undefined,
+    details: statement
+      ? nodeTableDetails(statement, (expression) =>
+          parser.exprToSQL(expression, {
+            database: dialect === 'sqlserver' ? 'TransactSQL' : dialect,
+          })
+        )
+      : undefined,
   };
 }

@@ -12,7 +12,39 @@ const vi = {
   navCTEAnalysis: 'Phân tích CTE',
   navGuideline: 'Hướng dẫn',
   navDatabaseAssistant: 'Trợ lý AI Cơ sở dữ liệu',
+  navSqlLifecycle: 'Vòng đời SQL',
   navSettings: 'Cài đặt',
+
+  // SQL Lifecycle
+  lifecycleTitle: 'Vòng đời SQL',
+  lifecycleSimulationNotice: 'Chỉ mô phỏng logic — không thực thi SQL hoặc kết nối cơ sở dữ liệu.',
+  lifecycleAnalyzing: 'Đang phân tích truy vấn…',
+  lifecycleEmpty: 'Nhập truy vấn SELECT để kiểm tra vòng đời.',
+  lifecycleInvalidAction: 'Quay lại trình soạn thảo truy vấn để chỉnh sửa SQL.',
+  lifecyclePartial: 'Phân tích một phần: một số ngữ nghĩa chưa khả dụng.',
+  lifecycleCancelled: 'Đã hủy phân tích.',
+  lifecycleStages: 'Các giai đoạn vòng đời',
+  lifecycleSqlQuery: 'Truy vấn SQL',
+  lifecycleUnavailable: 'Không thể phân tích vòng đời.',
+  lifecycleOpen: 'Xem vòng đời SQL',
+  lifecycleCanvas: 'Sơ đồ vòng đời',
+  lifecycleSqlPanel: 'Bảng SQL',
+  lifecycleDetailsPanel: 'Chi tiết giai đoạn',
+  lifecycleCloseSqlPanel: 'Đóng bảng SQL',
+  lifecycleOpenSqlPanel: 'Mở bảng SQL',
+  lifecycleCloseDetailsPanel: 'Đóng chi tiết giai đoạn',
+  lifecycleOpenDetailsPanel: 'Mở chi tiết giai đoạn',
+  lifecycleSelectedStage: 'Thao tác',
+  lifecycleSourceObjects: 'Đối tượng nguồn',
+  lifecycleCondition: 'Điều kiện',
+  lifecycleSourceRange: 'Vị trí SQL',
+  lifecycleUnavailableValue: 'Không khả dụng',
+  lifecycleNoStages: 'Không có giai đoạn nào cho truy vấn này.',
+  lifecycleRun: 'Chạy vòng đời',
+  lifecyclePause: 'Tạm dừng vòng đời',
+  lifecycleResume: 'Tiếp tục vòng đời',
+  lifecycleRunUnavailable:
+    'Chỉ có thể chạy sau khi phân tích hoàn tất và có ít nhất một giai đoạn.',
 
   // Query Input
   queryInputTitle: 'Nhập truy vấn',
@@ -2045,6 +2077,8 @@ const vi = {
   authLastLoginNoRecord: 'Chưa có lần đăng nhập trước',
   authLastLoginUnavailable: 'Không có dữ liệu thời gian đăng nhập',
   authSignOutSuccess: 'Đã đăng xuất thành công.',
+  authSignOutUnconfirmed: 'Đã đăng xuất trên thiết bị, nhưng máy chủ chưa xác nhận thu hồi phiên.',
+  authSignOutCookieUnconfirmed: 'Đã đăng xuất trên thiết bị, nhưng chưa thể xóa cookie phiên trên máy chủ.',
 
   signInBrandTitle: 'SQL Visualizer',
   signInBrandTagline:

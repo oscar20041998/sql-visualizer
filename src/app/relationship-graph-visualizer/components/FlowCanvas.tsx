@@ -168,12 +168,14 @@ const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(({ tables, join
   useImperativeHandle(ref, () => ({
     getNodes: () => nodes,
     getEdges: () => edges,
-    getImageViewport: () => instanceRef.current
-      ? {
-          element: containerRef.current?.querySelector<HTMLElement>('.react-flow__viewport') ?? null,
-          zoom: instanceRef.current.getZoom(),
-        }
-      : null,
+    getImageViewport: () =>
+      instanceRef.current
+        ? {
+            element:
+              containerRef.current?.querySelector<HTMLElement>('.react-flow__viewport') ?? null,
+            zoom: instanceRef.current.getZoom(),
+          }
+        : null,
     fitView: () => instanceRef.current?.fitView({ padding: 0.3 }),
     relayout,
   }));

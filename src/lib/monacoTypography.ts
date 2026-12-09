@@ -11,7 +11,9 @@ export function prepareMonacoTypography(
   monaco: { editor: { remeasureFonts: () => void } }
 ) {
   // Monaco also uses canvas for its minimap, where CSS variables cannot be resolved.
-  const fontFamily = getComputedStyle(document.documentElement).getPropertyValue('--font-mono').trim();
+  const fontFamily = getComputedStyle(document.documentElement)
+    .getPropertyValue('--font-mono')
+    .trim();
   if (fontFamily) editor.updateOptions({ fontFamily });
   void document.fonts.ready.then(() => monaco.editor.remeasureFonts());
 }

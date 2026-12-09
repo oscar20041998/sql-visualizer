@@ -361,7 +361,10 @@ export default function GraphVisualizerContent() {
   const [relationshipFilter, setRelationshipFilter] = useState<RelationshipFilterMode>('all');
 
   useEffect(() => {
-    if (typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 639px)').matches) {
+    if (
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(max-width: 639px)').matches
+    ) {
       setShowDetails(false);
     }
   }, []);
@@ -582,7 +585,9 @@ export default function GraphVisualizerContent() {
           <div className="floating-header relative z-20 mx-3 mt-3 flex flex-shrink-0 flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2">
             {/* Title */}
             <div className="flex items-center gap-2 flex-shrink-0">
-              <span className="floating-header-icon"><GitFork size={16} aria-hidden /></span>
+              <span className="floating-header-icon">
+                <GitFork size={16} aria-hidden />
+              </span>
               <span className="text-sm font-semibold text-foreground whitespace-nowrap">
                 {t.graphTitle}
               </span>

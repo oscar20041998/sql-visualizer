@@ -241,12 +241,21 @@ function tokenizeComparisonSql(sql: string, dialect: SqlDialect): ComparisonToke
       const end = sql.indexOf(terminator, index + oracleQuote[0].length);
       index = end < 0 ? sql.length : end + terminator.length;
       kind = 'quoted';
-    } else if (startsLineComment(index) || tail.startsWith('/*') || (dialect === 'mysql' && tail.startsWith('#'))) {
+    } else if (
+      startsLineComment(index) ||
+      tail.startsWith('/*') ||
+      (dialect === 'mysql' && tail.startsWith('#'))
+    ) {
       const block = tail.startsWith('/*');
       const end = sql.indexOf(block ? '*/' : '\n', index + (block ? 2 : 1));
       index = end < 0 ? sql.length : end + (block ? 2 : 0);
       kind = 'comment';
-    } else if (sql[index] === "'" || sql[index] === '"' || sql[index] === '`' || (dialect === 'sqlserver' && sql[index] === '[')) {
+    } else if (
+      sql[index] === "'" ||
+      sql[index] === '"' ||
+      sql[index] === '`' ||
+      (dialect === 'sqlserver' && sql[index] === '[')
+    ) {
       const closing = sql[index] === '[' ? ']' : sql[index];
       index += 1;
       while (index < sql.length) {
@@ -272,7 +281,8 @@ function tokenizeComparisonSql(sql: string, dialect: SqlDialect): ComparisonToke
         /[+\-*\/%<>=!|&^~:]/.test(sql[index]) &&
         !startsLineComment(index) &&
         !sql.startsWith('/*', index)
-      ) index += 1;
+      )
+        index += 1;
     }
     tokens.push({ text: sql.slice(start, index), kind, start, end: index });
   }
@@ -281,19 +291,28 @@ function tokenizeComparisonSql(sql: string, dialect: SqlDialect): ComparisonToke
 
 function canonicalSql(sql: string, dialect: SqlDialect): string {
   const tokens = tokenizeComparisonSql(sql, dialect);
-  return JSON.stringify(tokens.map((token, position) => {
-    const previous = tokens[position - 1];
-    const separated = previous && previous.end !== token.start;
-    const adjacentLiterals = previous?.kind === 'quoted' && token.kind === 'quoted';
-    const sensitiveGap = separated && (
-      (previous.kind === 'word' && token.kind === 'quoted') ||
-      (previous.kind === 'quoted' && token.kind === 'word') ||
-      (dialect === 'mysql' && previous.kind === 'word' && token.text === '(') ||
-      (previous.text === '.' && token.kind === 'word') ||
-      (previous.kind === 'word' && token.text === '.')
-    );
-    return [separated && adjacentLiterals ? sql.slice(previous.end, token.start) : sensitiveGap ? 'gap' : '', token.text];
-  }));
+  return JSON.stringify(
+    tokens.map((token, position) => {
+      const previous = tokens[position - 1];
+      const separated = previous && previous.end !== token.start;
+      const adjacentLiterals = previous?.kind === 'quoted' && token.kind === 'quoted';
+      const sensitiveGap =
+        separated &&
+        ((previous.kind === 'word' && token.kind === 'quoted') ||
+          (previous.kind === 'quoted' && token.kind === 'word') ||
+          (dialect === 'mysql' && previous.kind === 'word' && token.text === '(') ||
+          (previous.text === '.' && token.kind === 'word') ||
+          (previous.kind === 'word' && token.text === '.'));
+      return [
+        separated && adjacentLiterals
+          ? sql.slice(previous.end, token.start)
+          : sensitiveGap
+            ? 'gap'
+            : '',
+        token.text,
+      ];
+    })
+  );
 }
 
 function canonicalClause(text: string, dialect: SqlDialect): string {
@@ -428,7 +447,9 @@ export async function compareSqlSnapshots(snapshot: ComparisonSnapshot): Promise
     const repeatedClauses =
       beforeByLabel.size !== beforeClauses.length || afterByLabel.size !== afterClauses.length;
     if (repeatedClauses) {
-      limitations.push('Repeated top-level clauses cannot be matched completely by the structural comparison.');
+      limitations.push(
+        'Repeated top-level clauses cannot be matched completely by the structural comparison.'
+      );
     }
     const changes: StructuralChange[] = [];
 
@@ -438,7 +459,11 @@ export async function compareSqlSnapshots(snapshot: ComparisonSnapshot): Promise
       const afterSpan = afterByLabel.get(label);
       const beforeValue = beforeSpan?.text ?? null;
       const afterValue = afterSpan?.text ?? null;
-      if (canonicalClause(beforeValue ?? '', snapshot.dialect) === canonicalClause(afterValue ?? '', snapshot.dialect)) continue;
+      if (
+        canonicalClause(beforeValue ?? '', snapshot.dialect) ===
+        canonicalClause(afterValue ?? '', snapshot.dialect)
+      )
+        continue;
       const clause = [...beforeClauses, ...afterClauses].find((span) => span.label === label);
       if (!clause) continue;
       addChange(
@@ -535,7 +560,10 @@ export async function compareSqlSnapshots(snapshot: ComparisonSnapshot): Promise
         'One or both SQL statements could not be fully parsed into supported AST facts.'
       );
     }
-    for (const [side, parsed] of [['Before', beforeAst], ['After', afterAst]] as const) {
+    for (const [side, parsed] of [
+      ['Before', beforeAst],
+      ['After', afterAst],
+    ] as const) {
       if (parsed.parseStatus === 'invalid') {
         const diagnostic = parsed.diagnostics.find((item) => item.code === 'invalid-sql');
         if (diagnostic) limitations.push(`${side} SQL: ${diagnostic.message}`);
@@ -547,7 +575,8 @@ export async function compareSqlSnapshots(snapshot: ComparisonSnapshot): Promise
 
     const formattingOnly =
       changes.length === 0 &&
-      canonicalSql(snapshot.beforeSql, snapshot.dialect) === canonicalSql(snapshot.afterSql, snapshot.dialect);
+      canonicalSql(snapshot.beforeSql, snapshot.dialect) ===
+        canonicalSql(snapshot.afterSql, snapshot.dialect);
     if (formattingOnly) {
       addChange(
         changes,
@@ -577,8 +606,12 @@ export async function compareSqlSnapshots(snapshot: ComparisonSnapshot): Promise
     }
 
     const partial =
-      parserIncomplete || !beforeDialect.valid || !afterDialect.valid || cteMatchingUncertain ||
-      repeatedClauses || changes.some((change) => change.kind === 'unknown');
+      parserIncomplete ||
+      !beforeDialect.valid ||
+      !afterDialect.valid ||
+      cteMatchingUncertain ||
+      repeatedClauses ||
+      changes.some((change) => change.kind === 'unknown');
     const findings: ComparisonFinding[] = changes
       .filter((change) => ['filter', 'join', 'write-scope', 'pagination'].includes(change.kind))
       .map((change, index) => ({

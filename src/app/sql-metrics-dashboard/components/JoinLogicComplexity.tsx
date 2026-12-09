@@ -33,9 +33,7 @@ function MetricCard({
       style={{ containment: 'layout style paint' } as any}
     >
       <div className="flex items-center justify-between">
-        <span className="text-xs font-medium text-muted-foreground">
-          {label}
-        </span>
+        <span className="text-xs font-medium text-muted-foreground">{label}</span>
         <div
           className="w-8 h-8 rounded-lg flex items-center justify-center"
           style={{ background: `${color}15` }}

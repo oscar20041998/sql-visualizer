@@ -342,332 +342,343 @@ export const FormatErrorPanel: React.FC<FormatErrorPanelProps> = ({
   // Collapsed: a slim launcher in the right-edge rail (see SidePanelTab). It takes the bottom
   // slot so the rail reads as one evenly spaced column and no tab covers another's hit area.
   const launcher = !isOpen ? (
-      <SidePanelTab
-        rank={2}
-        tone="danger"
-        icon={<CircleAlert size={16} className="shrink-0" aria-hidden="true" />}
-        label={t.formatErrorPanelTitle}
-        ariaLabel={t.formatErrorPanelOpen}
-        ariaExpanded={false}
-        onClick={() => onToggle(true)}
-      />
-    ) : null;
+    <SidePanelTab
+      rank={2}
+      tone="danger"
+      icon={<CircleAlert size={16} className="shrink-0" aria-hidden="true" />}
+      label={t.formatErrorPanelTitle}
+      ariaLabel={t.formatErrorPanelOpen}
+      ariaExpanded={false}
+      onClick={() => onToggle(true)}
+    />
+  ) : null;
 
   return (
     <>
-    {launcher}
-    {isPresent && (
-    <div
-      className={`fixed inset-0 z-[60] backdrop-blur-[2px] ${motionStyles.backdrop} ${!isOpen ? 'pointer-events-none' : ''}`}
-      data-closing={!isOpen}
-      aria-hidden={!isOpen}
-      inert={!isOpen}
-      onClick={() => onToggle(false)}
-      role="presentation"
-    >
-      <aside
-        id="format-error-report"
-        aria-label={t.formatErrorPanelTitle}
-        onClick={(event) => event.stopPropagation()}
-        data-closing={!isOpen}
-        className={`smart-sql-editor-theme fixed inset-y-0 right-0 z-[60] flex h-full w-full flex-col overflow-hidden border-l border-border bg-card shadow-2xl sm:max-w-xl ${motionStyles.drawer}`}
-      >
-        {/* Header */}
-        <div className="flex items-start justify-between gap-3 border-b border-border bg-danger/10 px-4 py-3">
-          <div className="flex items-start gap-2">
-            <Bug size={16} className="mt-0.5 flex-shrink-0 text-danger" aria-hidden="true" />
-            <div>
-              <h2 className="text-sm font-semibold text-foreground">{t.formatErrorPanelTitle}</h2>
-              <p className="text-xs text-muted-foreground">{t.formatErrorPanelSubtitle}</p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => onToggle(false)}
-            aria-expanded={true}
-            aria-controls="format-error-report"
-            title={t.formatErrorPanelClose}
-            className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded border border-border bg-transparent text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      {launcher}
+      {isPresent && (
+        <div
+          className={`fixed inset-0 z-[60] backdrop-blur-[2px] ${motionStyles.backdrop} ${!isOpen ? 'pointer-events-none' : ''}`}
+          data-closing={!isOpen}
+          aria-hidden={!isOpen}
+          inert={!isOpen}
+          onClick={() => onToggle(false)}
+          role="presentation"
+        >
+          <aside
+            id="format-error-report"
+            aria-label={t.formatErrorPanelTitle}
+            onClick={(event) => event.stopPropagation()}
+            data-closing={!isOpen}
+            className={`smart-sql-editor-theme fixed inset-y-0 right-0 z-[60] flex h-full w-full flex-col overflow-hidden border-l border-border bg-card shadow-2xl sm:max-w-xl ${motionStyles.drawer}`}
           >
-            <ChevronRight size={14} aria-hidden="true" />
-            <span className="sr-only">{t.formatErrorPanelClose}</span>
-          </button>
-        </div>
-
-        <div className="flex-1 space-y-4 overflow-y-auto p-4 scrollbar-thin scrollbar-thumb-rounded">
-          {/* Severity, dialect and capture time */}
-          <div className="flex flex-wrap items-center gap-2">
-            <span
-              role="status"
-              className="inline-flex items-center gap-1 rounded-full border border-danger/40 bg-danger/10 px-2 py-0.5 text-xs font-medium text-danger"
-            >
-              <AlertTriangle size={12} aria-hidden="true" />
-              {t.formatErrorPanelSeverity}
-            </span>
-            <span className="inline-flex items-center gap-1 rounded-full border border-border bg-muted px-2 py-0.5 text-xs text-muted-foreground">
-              {t.formatErrorPanelDialectLabel}: {DIALECT_LABELS[error.dialect]} ({error.dialect})
-            </span>
-            {reportedAt && (
-              <span className="text-xs text-muted-foreground" title={error.occurredAt}>
-                {t.formatErrorPanelOccurredAtLabel} {reportedAt}
-              </span>
-            )}
-          </div>
-
-          {/* Message — the formatter's own words, always shown. */}
-          <section>
-            <h3 className="mb-1 text-xs font-medium text-muted-foreground normal-case tracking-normal">
-              {t.formatErrorPanelMessageLabel}
-            </h3>
-            <p className="whitespace-pre-wrap break-words rounded border border-border bg-muted/50 p-3 font-mono text-xs text-foreground">
-              {error.message}
-            </p>
-          </section>
-
-          {/* Location + snippet — rendered only when the formatter reported a real position. */}
-          {position && (
-            <section>
-              <h3 className="mb-1 flex items-center gap-1 text-xs font-medium text-muted-foreground normal-case tracking-normal">
-                <MapPin size={12} aria-hidden="true" />
-                {t.formatErrorPanelLocationLabel}
-              </h3>
-              <p className="font-mono text-xs text-foreground">{renderPosition()}</p>
-              {replacementRegion && (
-                <p className="mt-1 text-xs text-muted-foreground">
-                  <span className="font-semibold text-foreground">{t.formatErrorRegionLabel}</span>{' '}
-                  <span className="font-mono">
-                    {replacementRegion.startLine === replacementRegion.endLine
-                      ? `${replacementRegion.startLine}`
-                      : `${replacementRegion.startLine}-${replacementRegion.endLine}`}
-                  </span>{' '}
-                  <span>
-                    {replacementRegion.source === 'ast-parser'
-                      ? t.formatErrorRegionSourceAstParser
-                      : t.formatErrorRegionSourceFormatter}
-                  </span>
-                </p>
-              )}
-              {error.snippet && (
-                <div className="mt-2">
-                  <h4 className="mb-1 text-xs font-medium text-muted-foreground normal-case tracking-normal">
-                    {t.formatErrorPanelSnippetLabel}
-                  </h4>
-                  <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded border border-border bg-muted/50 p-2 font-mono text-code text-foreground">
-                    {error.snippet}
-                  </pre>
+            {/* Header */}
+            <div className="flex items-start justify-between gap-3 border-b border-border bg-danger/10 px-4 py-3">
+              <div className="flex items-start gap-2">
+                <Bug size={16} className="mt-0.5 flex-shrink-0 text-danger" aria-hidden="true" />
+                <div>
+                  <h2 className="text-sm font-semibold text-foreground">
+                    {t.formatErrorPanelTitle}
+                  </h2>
+                  <p className="text-xs text-muted-foreground">{t.formatErrorPanelSubtitle}</p>
                 </div>
-              )}
-            </section>
-          )}
-
-          <p className="text-xs text-muted-foreground">{t.formatErrorPanelEditorUnchanged}</p>
-
-          {/* One request returns both the explanation and its correction (FR-021). */}
-          {onRequestExplain && (
-            <div className="flex flex-wrap gap-2 border-t border-border pt-4">
+              </div>
               <button
                 type="button"
-                onClick={handleExplain}
-                disabled={explainPhase === 'loading'}
-                className="flex items-center gap-2 rounded-lg border border-primary bg-primary/10 px-3 py-1.5 text-xs font-medium text-primary transition-colors hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                onClick={() => onToggle(false)}
+                aria-expanded={true}
+                aria-controls="format-error-report"
+                title={t.formatErrorPanelClose}
+                className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded border border-border bg-transparent text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                {explainPhase === 'loading' ? (
-                  <Loader2 size={12} className="motion-safe:animate-spin" aria-hidden="true" />
-                ) : (
-                  <Sparkles size={12} aria-hidden="true" />
-                )}
-                {explainPhase === 'loading'
-                  ? t.formatErrorPanelExplainRunning
-                  : t.formatErrorPanelExplain}
+                <ChevronRight size={14} aria-hidden="true" />
+                <span className="sr-only">{t.formatErrorPanelClose}</span>
               </button>
             </div>
-          )}
 
-          {/* ARIA live region: announces status changes (FR-012). Message text intentionally differs by
-           a period so visible-copy assertions are never ambiguous with the live-region text. */}
-          <div aria-live="polite" aria-atomic="false" className="sr-only">
-            {explainPhase === 'loading' ? `${t.formatErrorPanelLoading}.` : ''}
-            {explainPhase === 'failed'
-              ? UNAVAILABLE_KINDS.has(explainFailure)
-                ? `${t.formatErrorPanelAiUnavailable}.`
-                : `${t.formatErrorPanelAiMalformed}.`
-              : ''}
-            {proposalIsStale ? `${t.formatErrorPanelStale}.` : ''}
-          </div>
-
-          <AiStatusBlock phase={explainPhase} kind={explainFailure} t={t} onRetry={handleExplain} />
-
-          {explainPhase === 'ready' && explanation && (
-            <section className="rounded border border-primary/30 bg-primary/5 p-3">
-              <h3 className="mb-2 flex items-center gap-1 text-xs font-medium text-primary normal-case tracking-normal">
-                <Sparkles size={12} aria-hidden="true" />
-                {t.formatErrorPanelExplainSectionTitle}
-              </h3>
-              <p className="whitespace-pre-wrap break-words text-xs text-foreground">
-                {explanation.explanation}
-              </p>
-              <h4 className="mt-3 mb-1 text-xs font-medium text-muted-foreground normal-case tracking-normal">
-                {t.formatErrorPanelRootCauseLabel}
-              </h4>
-              <p className="whitespace-pre-wrap break-words text-xs text-foreground">
-                {explanation.rootCause}
-              </p>
-              <h4 className="mt-3 mb-1 text-xs font-medium text-muted-foreground normal-case tracking-normal">
-                {t.formatErrorPanelEvidenceLabel}
-              </h4>
-              <ul className="space-y-1">
-                {explanation.evidence.map((item, index) => (
-                  <li
-                    key={`${index}-${item}`}
-                    className="break-words rounded bg-muted/60 px-2 py-1 font-mono text-xs text-foreground"
-                  >
-                    {item}
-                  </li>
-                ))}
-              </ul>
-              {!explanation.correctedSql && (
-                <p
+            <div className="flex-1 space-y-4 overflow-y-auto p-4 scrollbar-thin scrollbar-thumb-rounded">
+              {/* Severity, dialect and capture time */}
+              <div className="flex flex-wrap items-center gap-2">
+                <span
                   role="status"
-                  className="mt-3 rounded border border-warning/40 bg-warning/10 p-2 text-xs text-warning"
+                  className="inline-flex items-center gap-1 rounded-full border border-danger/40 bg-danger/10 px-2 py-0.5 text-xs font-medium text-danger"
                 >
-                  {t.formatErrorPanelNoSafeReplacement}
-                </p>
-              )}
-            </section>
-          )}
-
-          {fixPhase === 'ready' && explanation && proposedSql && !proposalIsStale && (
-            <section className="rounded border border-success/50 bg-success/10 p-3">
-              {replacementRegion?.snippet && (
-                <div className="mb-3">
-                  <h4 className="mb-1 text-xs font-semibold text-muted-foreground">
-                    {t.formatErrorPanelOriginalSqlLabel}
-                  </h4>
-                  <pre className="max-h-72 overflow-auto rounded border border-border bg-background/80 p-3 font-mono text-code text-foreground scrollbar-thin scrollbar-thumb-rounded">
-                    <code>{renderHighlightedSql(replacementRegion.snippet)}</code>
-                  </pre>
-                </div>
-              )}
-              <div className="mb-2 flex items-center justify-between gap-2">
-                <h3 className="flex items-center gap-1 text-xs font-medium text-success normal-case tracking-normal">
-                  <Check size={13} aria-hidden="true" />
-                  {t.formatErrorPanelReplacementSqlLabel}
-                </h3>
-                {explanation.replacementSql && (
-                  <button
-                    type="button"
-                    onClick={handleCopyFix}
-                    aria-label={t.formatErrorPanelCopyFix}
-                    title={t.formatErrorPanelCopyFix}
-                    className="flex items-center gap-1 rounded border border-success/40 bg-transparent px-2 py-1 text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    {fixCopied ? (
-                      <Check size={12} className="shrink-0" aria-hidden="true" />
-                    ) : (
-                      <Copy size={12} className="shrink-0" aria-hidden="true" />
-                    )}
-                    {fixCopied ? t.copied : t.formatErrorPanelCopyFix}
-                  </button>
+                  <AlertTriangle size={12} aria-hidden="true" />
+                  {t.formatErrorPanelSeverity}
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-full border border-border bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+                  {t.formatErrorPanelDialectLabel}: {DIALECT_LABELS[error.dialect]} ({error.dialect}
+                  )
+                </span>
+                {reportedAt && (
+                  <span className="text-xs text-muted-foreground" title={error.occurredAt}>
+                    {t.formatErrorPanelOccurredAtLabel} {reportedAt}
+                  </span>
                 )}
               </div>
-              {explanation.replacementSql && (
-                <>
-                  {explanation.replacementReason && (
-                    <div className="mb-2">
-                      <h4 className="mb-1 text-xs font-semibold text-muted-foreground">
-                        {t.formatErrorPanelReplacementReasonLabel}
+
+              {/* Message — the formatter's own words, always shown. */}
+              <section>
+                <h3 className="mb-1 text-xs font-medium text-muted-foreground normal-case tracking-normal">
+                  {t.formatErrorPanelMessageLabel}
+                </h3>
+                <p className="whitespace-pre-wrap break-words rounded border border-border bg-muted/50 p-3 font-mono text-xs text-foreground">
+                  {error.message}
+                </p>
+              </section>
+
+              {/* Location + snippet — rendered only when the formatter reported a real position. */}
+              {position && (
+                <section>
+                  <h3 className="mb-1 flex items-center gap-1 text-xs font-medium text-muted-foreground normal-case tracking-normal">
+                    <MapPin size={12} aria-hidden="true" />
+                    {t.formatErrorPanelLocationLabel}
+                  </h3>
+                  <p className="font-mono text-xs text-foreground">{renderPosition()}</p>
+                  {replacementRegion && (
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      <span className="font-semibold text-foreground">
+                        {t.formatErrorRegionLabel}
+                      </span>{' '}
+                      <span className="font-mono">
+                        {replacementRegion.startLine === replacementRegion.endLine
+                          ? `${replacementRegion.startLine}`
+                          : `${replacementRegion.startLine}-${replacementRegion.endLine}`}
+                      </span>{' '}
+                      <span>
+                        {replacementRegion.source === 'ast-parser'
+                          ? t.formatErrorRegionSourceAstParser
+                          : t.formatErrorRegionSourceFormatter}
+                      </span>
+                    </p>
+                  )}
+                  {error.snippet && (
+                    <div className="mt-2">
+                      <h4 className="mb-1 text-xs font-medium text-muted-foreground normal-case tracking-normal">
+                        {t.formatErrorPanelSnippetLabel}
                       </h4>
-                      <p className="whitespace-pre-wrap break-words text-xs text-foreground">
-                        {explanation.replacementReason}
-                      </p>
+                      <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded border border-border bg-muted/50 p-2 font-mono text-code text-foreground">
+                        {error.snippet}
+                      </pre>
                     </div>
                   )}
-                  <pre className="max-h-72 overflow-auto rounded border border-success/30 bg-background/80 p-3 font-mono text-code text-foreground scrollbar-thin scrollbar-thumb-rounded">
-                    <code>{renderHighlightedSql(explanation.replacementSql)}</code>
-                  </pre>
-                </>
+                </section>
               )}
-              <div className="mt-3 flex flex-wrap gap-2">
-                {refusalReason === 'out-of-range' ? (
-                  <>
-                    {/* Refused by the region guard: say so and offer another proposal (FR-018). */}
-                    <p
-                      role="alert"
-                      className="w-full whitespace-pre-wrap break-words rounded border border-warning/40 bg-warning/10 p-2 text-xs text-warning"
-                    >
-                      {t.formatErrorPanelFixOutOfRange}
-                    </p>
-                    <button
-                      type="button"
-                      ref={refusalRetryRef}
-                      onClick={handleExplain}
-                      className="flex items-center gap-2 rounded-lg border border-primary bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-colors hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      <RefreshCw size={12} aria-hidden="true" />
-                      {t.formatErrorPanelRetry}
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    {/* No region means nothing bounds the change: say so and disable Apply (FR-020). */}
-                    {!replacementRegion && (
-                      <p
-                        role="alert"
-                        className="w-full whitespace-pre-wrap break-words rounded border border-warning/40 bg-warning/10 p-2 text-xs text-warning"
+
+              <p className="text-xs text-muted-foreground">{t.formatErrorPanelEditorUnchanged}</p>
+
+              {/* One request returns both the explanation and its correction (FR-021). */}
+              {onRequestExplain && (
+                <div className="flex flex-wrap gap-2 border-t border-border pt-4">
+                  <button
+                    type="button"
+                    onClick={handleExplain}
+                    disabled={explainPhase === 'loading'}
+                    className="flex items-center gap-2 rounded-lg border border-primary bg-primary/10 px-3 py-1.5 text-xs font-medium text-primary transition-colors hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {explainPhase === 'loading' ? (
+                      <Loader2 size={12} className="motion-safe:animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Sparkles size={12} aria-hidden="true" />
+                    )}
+                    {explainPhase === 'loading'
+                      ? t.formatErrorPanelExplainRunning
+                      : t.formatErrorPanelExplain}
+                  </button>
+                </div>
+              )}
+
+              {/* ARIA live region: announces status changes (FR-012). Message text intentionally differs by
+           a period so visible-copy assertions are never ambiguous with the live-region text. */}
+              <div aria-live="polite" aria-atomic="false" className="sr-only">
+                {explainPhase === 'loading' ? `${t.formatErrorPanelLoading}.` : ''}
+                {explainPhase === 'failed'
+                  ? UNAVAILABLE_KINDS.has(explainFailure)
+                    ? `${t.formatErrorPanelAiUnavailable}.`
+                    : `${t.formatErrorPanelAiMalformed}.`
+                  : ''}
+                {proposalIsStale ? `${t.formatErrorPanelStale}.` : ''}
+              </div>
+
+              <AiStatusBlock
+                phase={explainPhase}
+                kind={explainFailure}
+                t={t}
+                onRetry={handleExplain}
+              />
+
+              {explainPhase === 'ready' && explanation && (
+                <section className="rounded border border-primary/30 bg-primary/5 p-3">
+                  <h3 className="mb-2 flex items-center gap-1 text-xs font-medium text-primary normal-case tracking-normal">
+                    <Sparkles size={12} aria-hidden="true" />
+                    {t.formatErrorPanelExplainSectionTitle}
+                  </h3>
+                  <p className="whitespace-pre-wrap break-words text-xs text-foreground">
+                    {explanation.explanation}
+                  </p>
+                  <h4 className="mt-3 mb-1 text-xs font-medium text-muted-foreground normal-case tracking-normal">
+                    {t.formatErrorPanelRootCauseLabel}
+                  </h4>
+                  <p className="whitespace-pre-wrap break-words text-xs text-foreground">
+                    {explanation.rootCause}
+                  </p>
+                  <h4 className="mt-3 mb-1 text-xs font-medium text-muted-foreground normal-case tracking-normal">
+                    {t.formatErrorPanelEvidenceLabel}
+                  </h4>
+                  <ul className="space-y-1">
+                    {explanation.evidence.map((item, index) => (
+                      <li
+                        key={`${index}-${item}`}
+                        className="break-words rounded bg-muted/60 px-2 py-1 font-mono text-xs text-foreground"
                       >
-                        {t.formatErrorPanelFixNoRegion}
-                      </p>
+                        {item}
+                      </li>
+                    ))}
+                  </ul>
+                  {!explanation.correctedSql && (
+                    <p
+                      role="status"
+                      className="mt-3 rounded border border-warning/40 bg-warning/10 p-2 text-xs text-warning"
+                    >
+                      {t.formatErrorPanelNoSafeReplacement}
+                    </p>
+                  )}
+                </section>
+              )}
+
+              {fixPhase === 'ready' && explanation && proposedSql && !proposalIsStale && (
+                <section className="rounded border border-success/50 bg-success/10 p-3">
+                  {replacementRegion?.snippet && (
+                    <div className="mb-3">
+                      <h4 className="mb-1 text-xs font-semibold text-muted-foreground">
+                        {t.formatErrorPanelOriginalSqlLabel}
+                      </h4>
+                      <pre className="max-h-72 overflow-auto rounded border border-border bg-background/80 p-3 font-mono text-code text-foreground scrollbar-thin scrollbar-thumb-rounded">
+                        <code>{renderHighlightedSql(replacementRegion.snippet)}</code>
+                      </pre>
+                    </div>
+                  )}
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <h3 className="flex items-center gap-1 text-xs font-medium text-success normal-case tracking-normal">
+                      <Check size={13} aria-hidden="true" />
+                      {t.formatErrorPanelReplacementSqlLabel}
+                    </h3>
+                    {explanation.replacementSql && (
+                      <button
+                        type="button"
+                        onClick={handleCopyFix}
+                        aria-label={t.formatErrorPanelCopyFix}
+                        title={t.formatErrorPanelCopyFix}
+                        className="flex items-center gap-1 rounded border border-success/40 bg-transparent px-2 py-1 text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        {fixCopied ? (
+                          <Check size={12} className="shrink-0" aria-hidden="true" />
+                        ) : (
+                          <Copy size={12} className="shrink-0" aria-hidden="true" />
+                        )}
+                        {fixCopied ? t.copied : t.formatErrorPanelCopyFix}
+                      </button>
+                    )}
+                  </div>
+                  {explanation.replacementSql && (
+                    <>
+                      {explanation.replacementReason && (
+                        <div className="mb-2">
+                          <h4 className="mb-1 text-xs font-semibold text-muted-foreground">
+                            {t.formatErrorPanelReplacementReasonLabel}
+                          </h4>
+                          <p className="whitespace-pre-wrap break-words text-xs text-foreground">
+                            {explanation.replacementReason}
+                          </p>
+                        </div>
+                      )}
+                      <pre className="max-h-72 overflow-auto rounded border border-success/30 bg-background/80 p-3 font-mono text-code text-foreground scrollbar-thin scrollbar-thumb-rounded">
+                        <code>{renderHighlightedSql(explanation.replacementSql)}</code>
+                      </pre>
+                    </>
+                  )}
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {refusalReason === 'out-of-range' ? (
+                      <>
+                        {/* Refused by the region guard: say so and offer another proposal (FR-018). */}
+                        <p
+                          role="alert"
+                          className="w-full whitespace-pre-wrap break-words rounded border border-warning/40 bg-warning/10 p-2 text-xs text-warning"
+                        >
+                          {t.formatErrorPanelFixOutOfRange}
+                        </p>
+                        <button
+                          type="button"
+                          ref={refusalRetryRef}
+                          onClick={handleExplain}
+                          className="flex items-center gap-2 rounded-lg border border-primary bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-colors hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <RefreshCw size={12} aria-hidden="true" />
+                          {t.formatErrorPanelRetry}
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        {/* No region means nothing bounds the change: say so and disable Apply (FR-020). */}
+                        {!replacementRegion && (
+                          <p
+                            role="alert"
+                            className="w-full whitespace-pre-wrap break-words rounded border border-warning/40 bg-warning/10 p-2 text-xs text-warning"
+                          >
+                            {t.formatErrorPanelFixNoRegion}
+                          </p>
+                        )}
+                        <button
+                          type="button"
+                          onClick={handleApplyFix}
+                          disabled={!replacementRegion}
+                          className="flex items-center gap-2 rounded-lg border border-primary bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-colors hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          <Sparkles size={12} aria-hidden="true" />
+                          {t.formatErrorPanelApplyFix}
+                        </button>
+                      </>
                     )}
                     <button
                       type="button"
-                      onClick={handleApplyFix}
-                      disabled={!replacementRegion}
-                      className="flex items-center gap-2 rounded-lg border border-primary bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-colors hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                      onClick={handleDismissFix}
+                      className="rounded-lg border border-border bg-muted px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
-                      <Sparkles size={12} aria-hidden="true" />
-                      {t.formatErrorPanelApplyFix}
+                      {t.formatErrorPanelDismissFix}
                     </button>
-                  </>
-                )}
-                <button
-                  type="button"
-                  onClick={handleDismissFix}
-                  className="rounded-lg border border-border bg-muted px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  {t.formatErrorPanelDismissFix}
-                </button>
-              </div>
-            </section>
-          )}
+                  </div>
+                </section>
+              )}
 
-          {fixPhase === 'ready' && proposedSql && proposalIsStale && (
-            <div className="space-y-2">
-              <p
-                role="alert"
-                className="whitespace-pre-wrap break-words rounded border border-warning/40 bg-warning/10 p-2 text-xs text-warning"
-              >
-                {t.formatErrorPanelStale}
-              </p>
-              <button
-                type="button"
-                onClick={handleDismissFix}
-                className="rounded-lg border border-border bg-muted px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                {t.formatErrorPanelDismissFix}
-              </button>
+              {fixPhase === 'ready' && proposedSql && proposalIsStale && (
+                <div className="space-y-2">
+                  <p
+                    role="alert"
+                    className="whitespace-pre-wrap break-words rounded border border-warning/40 bg-warning/10 p-2 text-xs text-warning"
+                  >
+                    {t.formatErrorPanelStale}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleDismissFix}
+                    className="rounded-lg border border-border bg-muted px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {t.formatErrorPanelDismissFix}
+                  </button>
+                </div>
+              )}
+
+              {/* The audit line outlives the proposal it describes: it records what was written (FR-017). */}
+              {appliedRange && (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  {t.formatErrorPanelAppliedRange}: {appliedRange.startOffset}-
+                  {appliedRange.endOffset}
+                </p>
+              )}
             </div>
-          )}
-
-          {/* The audit line outlives the proposal it describes: it records what was written (FR-017). */}
-          {appliedRange && (
-            <p className="mt-2 text-xs text-muted-foreground">
-              {t.formatErrorPanelAppliedRange}: {appliedRange.startOffset}-{appliedRange.endOffset}
-            </p>
-          )}
+          </aside>
         </div>
-      </aside>
-    </div>
-    )}
+      )}
     </>
   );
 };

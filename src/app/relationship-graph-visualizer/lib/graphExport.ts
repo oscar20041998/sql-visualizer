@@ -45,9 +45,13 @@ export async function exportGraphImage(
   const width = Math.ceil(bounds.right - bounds.left + PADDING * 2);
   const height = Math.ceil(bounds.bottom - bounds.top + PADDING * 2);
   if (
-    !Number.isFinite(width) || !Number.isFinite(height) ||
-    width <= PADDING * 2 || height <= PADDING * 2 ||
-    width > MAX_DIMENSION || height > MAX_DIMENSION || width * height > MAX_AREA
+    !Number.isFinite(width) ||
+    !Number.isFinite(height) ||
+    width <= PADDING * 2 ||
+    height <= PADDING * 2 ||
+    width > MAX_DIMENSION ||
+    height > MAX_DIMENSION ||
+    width * height > MAX_AREA
   ) {
     throw new Error('Graph is too large or has invalid dimensions for PNG export');
   }
@@ -70,4 +74,3 @@ export async function exportGraphImage(
   return blob;
 }
 import { toBlob } from 'html-to-image';
-

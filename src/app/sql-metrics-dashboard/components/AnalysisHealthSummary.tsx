@@ -39,10 +39,7 @@ export default function AnalysisHealthSummary({ data, t }: AnalysisHealthSummary
       aria-labelledby="analysis-health-title"
       className="rounded-card border border-border bg-card p-5 sm:p-6"
     >
-      <h2
-        id="analysis-health-title"
-        className="text-sm font-semibold text-foreground"
-      >
+      <h2 id="analysis-health-title" className="text-sm font-semibold text-foreground">
         {t.analysisHealthTitle}
       </h2>
 

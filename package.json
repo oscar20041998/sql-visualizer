@@ -55,6 +55,7 @@
   "dependencies": {
     "@azure/msal-browser": "5.30.0",
     "@dhiwise/component-tagger": "^1.0.15",
+    "@guanmingchiu/sqlparser-ts": "^0.64.0",
     "@heroicons/react": "^2.2.0",
     "@monaco-editor/react": "^4.7.0",
     "@react-oauth/google": "0.13.5",

@@ -519,7 +519,7 @@ export default function HomePage() {
               <p className="text-sm font-medium text-primary">{t.homeDocsSectionEyebrow}</p>
               <p className="leading-relaxed text-muted-foreground">{t.homeDocsSectionDesc}</p>
             </div>
-            <div                         className="mt-6 flex flex-col gap-3 xl:flex-row lg:mt-0">
+            <div className="mt-6 flex flex-col gap-3 xl:flex-row lg:mt-0">
               <button
                 onClick={goToConfluence}
                 className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-primary px-5 py-3 font-semibold text-primary-foreground transition-colors hover:bg-primary/90 ${FocusRing}`}

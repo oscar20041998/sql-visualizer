@@ -314,7 +314,10 @@ export default function DatabaseAIAssistantContent() {
                           <p className="whitespace-pre-wrap leading-relaxed">{turn.content}</p>
                         )
                       ) : (
-                        <Loader2 size={15} className="motion-safe:animate-spin text-muted-foreground" />
+                        <Loader2
+                          size={15}
+                          className="motion-safe:animate-spin text-muted-foreground"
+                        />
                       )}
                       {turn.isStreaming && turn.content && (
                         <span className="ml-0.5 inline-block h-4 w-0.5 bg-primary align-middle motion-safe:animate-pulse" />
@@ -328,9 +331,7 @@ export default function DatabaseAIAssistantContent() {
                             <span
                               key={`db-source-${turn.id}-${sourceIndex}`}
                               className="rounded-full px-2 py-0.5 text-[10px] text-muted-foreground"
-                              title={[source.section, source.pageAnchor]
-                                .filter(Boolean)
-                                .join(', ')}
+                              title={[source.section, source.pageAnchor].filter(Boolean).join(', ')}
                             >
                               {source.sourceFile}
                               {source.section && <span className="ml-1">{source.section}</span>}

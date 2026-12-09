@@ -35,9 +35,7 @@ export default function ComplexityHeroCard({ detailedComplexity, t }: Complexity
       className="bg-card border border-border rounded-xl p-6 flex flex-col items-center justify-center gap-4"
       style={{ height: '100%' }}
     >
-      <span className="text-xs font-medium text-muted-foreground">
-        {t.complexityLevel}
-      </span>
+      <span className="text-xs font-medium text-muted-foreground">{t.complexityLevel}</span>
       <ComplexityGauge
         score={detailedComplexity.totalScore}
         maxScore={detailedComplexity.maxScorePossible}

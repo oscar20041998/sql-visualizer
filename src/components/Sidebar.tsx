@@ -24,6 +24,7 @@ import {
   LockKeyhole,
   Database,
   History,
+  Workflow,
 } from 'lucide-react';
 import { useAppStore } from '@/lib/store';
 import { getT } from '@/lib/i18n';
@@ -36,9 +37,11 @@ import {
   getApplicationAuthSession,
   getApplicationSessionExpiry,
   getSocialSession,
+  isApplicationSignOutInProgress,
   isDemoAuthenticated,
   isGuestSession,
   refreshApplicationSession,
+  signOutApplication,
   type ApplicationAuthSession,
   type UserSession,
 } from '@/lib/demoAuth';
@@ -64,6 +67,7 @@ function SidebarLogo({ label }: { label: string }) {
 const navItems = [
   { key: 'navQueryInput', href: '/query-input', icon: Code2, badge: null },
   { key: 'queryHistoryTitle', href: '/query-history', icon: History, badge: null },
+  { key: 'navSqlLifecycle', href: '/sql-lifecycle', icon: Workflow, badge: null },
   // { key: 'navSmartEditor', href: '/smart-sql-editor', icon: Sparkles, badge: null },
   { key: 'navMetricsDashboard', href: '/sql-metrics-dashboard', icon: BarChart3, badge: null },
   { key: 'navGraphVisualizer', href: '/relationship-graph-visualizer', icon: GitFork, badge: null },
@@ -80,6 +84,7 @@ const NAV_WITHOUT_ANALYSIS = new Set<string>([
   'navHome',
   'navQueryInput',
   'queryHistoryTitle',
+  'navSqlLifecycle',
   'navSmartEditor',
   'navDatabaseAssistant',
   'navGuideline',
@@ -101,7 +106,9 @@ export default function Sidebar() {
   const [isGuest, setIsGuest] = useState(false);
   const [microsoftAvatarUrl, setMicrosoftAvatarUrl] = useState<string | null>(null);
   const [sessionNow, setSessionNow] = useState(() => Date.now());
+  const [isSigningOut, setIsSigningOut] = useState(false);
   const refreshing = useRef(false);
+  const signingOut = useRef(false);
   const t = getT(settings.locale);
   const applicationExpiry = applicationSession
     ? getApplicationSessionExpiry(applicationSession)
@@ -157,6 +164,7 @@ export default function Sidebar() {
       refreshing.current = true;
       void refreshApplicationSession()
         .catch((error: unknown) => {
+          if (isApplicationSignOutInProgress()) return;
           const current = getApplicationAuthSession();
           if (!current || current.refreshToken !== applicationSession.refreshToken) return;
           console.error('[Session] Unable to refresh application session', error);
@@ -271,11 +279,17 @@ export default function Sidebar() {
   const toggleTheme = () => updateSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' });
   const toggleLocale = () => updateSettings({ locale: settings.locale === 'en' ? 'vi' : 'en' });
 
-  const handleSignOut = () => {
+  const handleSignOut = async () => {
+    if (signingOut.current) return;
+    signingOut.current = true;
+    setIsSigningOut(true);
     useAppStore.getState().setObjectSql('');
-    clearDemoAuthenticated();
+    const result = await signOutApplication();
+    setApplicationSession(null);
     setSocialSession(null);
-    toast.success(t.authSignOutSuccess);
+    if (!result.revocationConfirmed) toast.warning(t.authSignOutUnconfirmed);
+    if (!result.cookieCleared) toast.warning(t.authSignOutCookieUnconfirmed);
+    if (result.revocationConfirmed && result.cookieCleared) toast.success(t.authSignOutSuccess);
     beginNavigation('/login');
     router.push('/login');
   };
@@ -534,7 +548,8 @@ export default function Sidebar() {
 
         {/* Sign Out */}
         <button
-          onClick={handleSignOut}
+          onClick={() => void handleSignOut()}
+          disabled={isSigningOut}
           title={t.signOut}
           className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-muted-foreground hover:bg-danger/10 hover:text-danger transition-colors duration-150 active:bg-danger/15 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${isCollapsed ? 'justify-center' : ''}`}
         >

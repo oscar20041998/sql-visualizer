@@ -109,23 +109,39 @@ function storeApplicationAuthSession(session: ApplicationAuthSession): void {
 }
 
 let refreshInFlight: Promise<ApplicationAuthSession | null> | null = null;
+interface SignOutResult {
+  revocationConfirmed: boolean;
+  cookieCleared: boolean;
+}
+
+let signOutInFlight: Promise<SignOutResult> | null = null;
+
+export function isApplicationSignOutInProgress(): boolean {
+  return signOutInFlight !== null;
+}
 
 /** Rotate the refresh token once, without reviving a session that changed during the request. */
 export function refreshApplicationSession(): Promise<ApplicationAuthSession | null> {
+  if (signOutInFlight) return Promise.resolve(null);
   if (refreshInFlight) return refreshInFlight;
   const refresh = async (): Promise<ApplicationAuthSession | null> => {
+    if (signOutInFlight) return null;
     const session = getApplicationAuthSession();
     if (!session) return null;
     const expiry = getApplicationSessionExpiry(session);
     if (expiry !== null && expiry > Date.now()) return session;
 
-    const response = await trackedFetch('/api/auth/refresh', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ refreshToken: session.refreshToken }),
-      cache: 'no-store',
-      signal: AbortSignal.timeout(15000),
-    });
+    const response = await trackedFetch(
+      '/api/auth/refresh',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ refreshToken: session.refreshToken }),
+        cache: 'no-store',
+        signal: AbortSignal.timeout(15000),
+      },
+      { reportFailure: () => !isApplicationSignOutInProgress() }
+    );
     if (!response.ok) throw new Error(`Session refresh failed (${response.status}).`);
     const payload: unknown = await response.json();
     if (
@@ -161,7 +177,8 @@ export function refreshApplicationSession(): Promise<ApplicationAuthSession | nu
     }
     window.localStorage.setItem(APPLICATION_AUTH_STORAGE_KEY, JSON.stringify(updated));
     window.dispatchEvent(new Event(APPLICATION_SESSION_UPDATED_EVENT));
-    if (!(await persistApplicationSessionCookie(updated.token))) {
+    if (!(await persistApplicationSessionCookie(updated.token, () => !isApplicationSignOutInProgress())) &&
+        !isApplicationSignOutInProgress()) {
       window.dispatchEvent(new Event(AI_SESSION_REFRESH_FAILED_EVENT));
     }
     if (!getApplicationAuthSession()) await clearSessionCookie();
@@ -176,6 +193,68 @@ export function refreshApplicationSession(): Promise<ApplicationAuthSession | nu
     refreshInFlight = null;
   });
   return refreshInFlight;
+}
+
+export function signOutApplication(): Promise<SignOutResult> {
+  if (signOutInFlight) return signOutInFlight;
+
+  const pendingRefresh = refreshInFlight;
+  const run = async (): Promise<SignOutResult> => {
+    let refreshFailed = false;
+    if (pendingRefresh) {
+      try {
+        await pendingRefresh;
+      } catch {
+        refreshFailed = true;
+      }
+    }
+
+    let revocationConfirmed = !refreshFailed;
+    let cookieCleared = false;
+    const revokeAndClear = async () => {
+      const session = getApplicationAuthSession();
+      try {
+        if (session) {
+          const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL?.trim();
+          const signOutEndpoint = apiBaseUrl
+            ? new URL('auth/signout', `${apiBaseUrl.replace(/\/+$/, '')}/`).toString()
+            : '/api/auth/signout';
+          const response = await trackedFetch(
+            signOutEndpoint,
+            {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ refreshToken: session.refreshToken }),
+              cache: 'no-store',
+              signal: AbortSignal.timeout(15000),
+            },
+            { discardBody: true, reportFailure: false }
+          );
+          revocationConfirmed = revocationConfirmed && response.status === 204;
+        }
+      } catch {
+        revocationConfirmed = false;
+      } finally {
+        cookieCleared = await clearDemoAuthenticated({ reportCookieFailure: false });
+      }
+    };
+
+    try {
+      if (navigator.locks) {
+        await navigator.locks.request('sqlvisualizer-application-refresh', revokeAndClear);
+      } else {
+        await revokeAndClear();
+      }
+    } catch {
+      revocationConfirmed = false;
+      cookieCleared = await clearDemoAuthenticated({ reportCookieFailure: false });
+    }
+    return { revocationConfirmed, cookieCleared };
+  };
+  signOutInFlight = run().finally(() => {
+    signOutInFlight = null;
+  });
+  return signOutInFlight;
 }
 
 /** Authenticates with the application API and keeps its JWTs in the existing session manager. */
@@ -388,12 +467,12 @@ export function setGuestSession(session: GuestSession): void {
   void persistGuestSessionCookie(session.startedAt);
 }
 
-export function clearGuestSession(): void {
-  if (typeof window === 'undefined') return;
+export function clearGuestSession(options?: { reportCookieFailure?: boolean }): Promise<boolean> {
+  if (typeof window === 'undefined') return Promise.resolve(false);
   const hadSession = window.localStorage.getItem(GUEST_AUTH_STORAGE_KEY) !== null;
   window.localStorage.removeItem(GUEST_AUTH_STORAGE_KEY);
   if (hadSession) window.dispatchEvent(new Event(SESSION_IDENTITY_CHANGED_EVENT));
-  clearSessionCookie();
+  return clearSessionCookie(options);
 }
 
 /**
@@ -437,7 +516,10 @@ export function setDemoAuthenticated(password: string): Promise<boolean> {
  * Returns whether the server issued a session. A `false` result is not an error to hide: the local
  * session remains valid for the workspace, only the AI capability is unavailable.
  */
-async function requestSession(body: Record<string, unknown>): Promise<boolean> {
+async function requestSession(
+  body: Record<string, unknown>,
+  reportFailure?: () => boolean
+): Promise<boolean> {
   if (typeof fetch === 'undefined') return false;
   try {
     const response = await trackedFetch(
@@ -448,8 +530,9 @@ async function requestSession(body: Record<string, unknown>): Promise<boolean> {
         // The cookie is HttpOnly, so it must be stored by the browser itself.
         credentials: 'same-origin',
         body: JSON.stringify(body),
+        signal: AbortSignal.timeout(15000),
       },
-      { discardBody: true }
+      { discardBody: true, reportFailure }
     );
     return response.ok;
   } catch {
@@ -475,8 +558,11 @@ export async function persistDemoSessionCookie(
 }
 
 /** Exchanges a backend-verified application JWT for the signed AI session cookie. */
-export async function persistApplicationSessionCookie(token: string): Promise<boolean> {
-  return requestSession({ kind: 'application', token });
+export async function persistApplicationSessionCookie(
+  token: string,
+  reportFailure?: () => boolean
+): Promise<boolean> {
+  return requestSession({ kind: 'application', token }, reportFailure);
 }
 
 /** Starts a social session, after the server has confirmed the provider token. */
@@ -489,30 +575,32 @@ export async function persistSocialSessionCookie(
 }
 
 /** Removes the session cookie on sign-out. The browser cannot clear it, so the server must. */
-export async function clearSessionCookie(): Promise<void> {
-  if (typeof fetch === 'undefined') return;
+export async function clearSessionCookie(options?: { reportCookieFailure?: boolean }): Promise<boolean> {
+  if (typeof fetch === 'undefined') return false;
   try {
-    await trackedFetch(
+    const response = await trackedFetch(
       '/api/session',
-      { method: 'DELETE', credentials: 'same-origin' },
-      { discardBody: true }
+      { method: 'DELETE', credentials: 'same-origin', signal: AbortSignal.timeout(15000) },
+      { discardBody: true, reportFailure: options?.reportCookieFailure }
     );
+    return response.ok;
   } catch {
-    // The following session request overwrites the cookie; sign-out remains best-effort.
+    return false;
   }
 }
 
-export function clearDemoAuthenticated(): void {
+export function clearDemoAuthenticated(options?: { reportCookieFailure?: boolean }): Promise<boolean> {
   const hadDemoSession = window.localStorage.getItem(DEMO_AUTH_STORAGE_KEY) !== null;
   const hadApplicationSession = window.localStorage.getItem(APPLICATION_AUTH_STORAGE_KEY) !== null;
   window.localStorage.removeItem(DEMO_AUTH_STORAGE_KEY);
   window.localStorage.removeItem(APPLICATION_AUTH_STORAGE_KEY);
   clearSocialSession();
   // Sign-out ends a guest session too — it is the same session, not a parallel one (FR-019).
-  clearGuestSession();
+  const cookieCleared = clearGuestSession(options);
   if (hadDemoSession || hadApplicationSession) {
     window.dispatchEvent(new Event(SESSION_IDENTITY_CHANGED_EVENT));
   }
+  return cookieCleared;
 }
 
 export function getSocialSession(): UserSession | null {
