@@ -4,15 +4,29 @@ import Sidebar from '@/components/Sidebar';
 import { DEFAULT_SETTINGS, useAppStore } from '@/lib/store';
 import { APPLICATION_AUTH_STORAGE_KEY } from '@/lib/demoAuth';
 import { USER_PROFILE_UPDATED_EVENT } from '@/lib/userAccountApi';
+import { dismissApiError, getApiActivity } from '@/lib/apiActivity';
 import { resetTestStorage } from '../utils/test-setup';
 
+const mocks = vi.hoisted(() => ({
+  push: vi.fn(),
+  replace: vi.fn(),
+  info: vi.fn(),
+  error: vi.fn(),
+}));
+
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  useRouter: () => ({ push: mocks.push, replace: mocks.replace }),
   usePathname: () => '/query-input',
+}));
+
+vi.mock('sonner', () => ({
+  toast: { info: mocks.info, error: mocks.error, success: vi.fn(), warning: vi.fn() },
 }));
 
 beforeEach(() => {
   vi.unstubAllGlobals();
+  vi.clearAllMocks();
+  dismissApiError();
   resetTestStorage();
   useAppStore.setState({ settings: { ...DEFAULT_SETTINGS, locale: 'en' } });
 });
@@ -61,21 +75,64 @@ it('counts down the application token and renews it at expiry', async () => {
   ).toHaveLength(1);
 });
 
-it('signs out if the expired application session cannot be renewed', async () => {
-  const token = `header.${btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) - 1 }))}.signature`;
+it.each([
+  ['en', 'Session expired. Please sign in again.'],
+  ['vi', 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'],
+])(
+  'redirects with an informational message when renewal fails (%s)',
+  async (locale: 'en' | 'vi', message: string) => {
+    useAppStore.setState({ settings: { ...DEFAULT_SETTINGS, locale } });
+    const token = `header.${btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) - 1 }))}.signature`;
+    window.localStorage.setItem(
+      APPLICATION_AUTH_STORAGE_KEY,
+      JSON.stringify({ token, refreshToken: 'expired', lastLoginAt: null })
+    );
+    vi.stubGlobal('navigator', {
+      locks: { request: (_name: string, callback: () => Promise<unknown>) => callback() },
+    });
+    const fetchMock = vi.fn(
+      async (url: string) => new Response(null, { status: url === '/api/auth/refresh' ? 401 : 204 })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    render(<Sidebar />);
+    await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/login'));
+    await waitFor(() => expect(getApiActivity().pending).toBe(0));
+    expect(window.localStorage.getItem(APPLICATION_AUTH_STORAGE_KEY)).toBeNull();
+    expect(mocks.info).toHaveBeenCalledOnce();
+    expect(mocks.info).toHaveBeenCalledWith(message);
+    expect(mocks.error).not.toHaveBeenCalled();
+    expect(getApiActivity().failed).toBe(false);
+    expect(fetchMock.mock.calls.some(([url]: [string]) => url === '/api/user/profile')).toBe(false);
+    expect(consoleError).toHaveBeenCalled();
+  }
+);
+
+it('redirects without an error overlay when renewal and cookie cleanup are unavailable', async () => {
   window.localStorage.setItem(
     APPLICATION_AUTH_STORAGE_KEY,
-    JSON.stringify({ token, refreshToken: 'expired', lastLoginAt: null })
+    JSON.stringify({ token: 'token', refreshToken: 'expired', lastLoginAt: null, expiresAt: 1 })
   );
   vi.stubGlobal('navigator', {
     locks: { request: (_name: string, callback: () => Promise<unknown>) => callback() },
   });
   vi.stubGlobal(
     'fetch',
-    vi.fn(async () => new Response(null, { status: 401 }))
+    vi.fn(async (url: string) => {
+      if (url === '/api/auth/refresh') throw new Error('Network unavailable');
+      return new Response(null, { status: 503 });
+    })
   );
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
   render(<Sidebar />);
-  await waitFor(() => expect(window.localStorage.getItem(APPLICATION_AUTH_STORAGE_KEY)).toBeNull());
+  await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/login'));
+  await waitFor(() =>
+    expect(warning).toHaveBeenCalledWith('[Session] Unable to clear session cookie')
+  );
+  expect(mocks.info).toHaveBeenCalledWith('Session expired. Please sign in again.');
+  expect(getApiActivity()).toEqual({ pending: 0, failed: false });
 });
 
 it('keeps navigation available while collapsing and expanding the sidebar', () => {

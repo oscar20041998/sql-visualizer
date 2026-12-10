@@ -5,7 +5,7 @@
  * - Application JWT: opaque hash of the current application access token
  * - Social login (Google/Microsoft): FNV-1a hash of provider|normalized-email
  * - Demo mode: fixed string 'demo'
- * - Guest session: fixed string 'guest'
+ * - Guest session: fixed string 'guest' (stored only in the current tab)
  * - Signed out entirely: null (storage disabled, FR-030, FR-043)
  *
  * (research.md R2)
@@ -65,14 +65,13 @@ function fnv1a32(input: string): string {
  *
  * Accepts either a real signed-in identity OR a guest session, matching the same OR condition the
  * workspace uses to admit someone (`isDemoAuthenticated() || isGuestSession()`). Guest history is
- * therefore enabled only for the AI-backed features that read this module — the Database Assistant
- * chat history is the one — and never leaks into a non-AI surface.
+ * keyed separately and stored only in the current tab.
  *
  * Precedence:
  * 1. Application JWT → `application:<fnv1a(token)>`
  * 2. Social session (Google/Microsoft) → `social-<fnv1a(provider|email)>`
  * 3. Demo mode → `demo`
- * 4. Guest session → `guest`
+ * 4. Guest session → `guest` (tab-scoped storage)
  * 5. None of the above → `null`
  *
  * (research.md R2; guest branch added per FR-030/FR-043 revision)
@@ -96,9 +95,7 @@ export function resolveHistoryIdentity(): string | null {
     return 'demo';
   }
 
-  // 3. Guest session → its own partition, scoped to this browser's guest marker.
-  // A guest is refused the assistant outright by the capability gate, so this branch only decides
-  // what history *would* partition under; it never grants the AI capability itself.
+  // 3. Guest session → its own tab-scoped partition.
   if (isGuestSession()) {
     return 'guest';
   }

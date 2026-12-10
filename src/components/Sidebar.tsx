@@ -169,9 +169,11 @@ export default function Sidebar() {
           if (!current || current.refreshToken !== applicationSession.refreshToken) return;
           console.error('[Session] Unable to refresh application session', error);
           useAppStore.getState().setObjectSql('');
-          clearDemoAuthenticated();
+          void clearDemoAuthenticated({ reportCookieFailure: false }).then((cleared) => {
+            if (!cleared) console.warn('[Session] Unable to clear session cookie');
+          });
           setApplicationSession(null);
-          toast.error(t.authSessionRefreshError);
+          toast.info(t.authSessionExpiredMessage);
           beginNavigation('/login');
           router.replace('/login');
         })
@@ -182,10 +184,10 @@ export default function Sidebar() {
     updateClock();
     const interval = window.setInterval(updateClock, 1000);
     return () => window.clearInterval(interval);
-  }, [applicationSession, applicationExpiry, t.authSessionRefreshError, beginNavigation, router]);
+  }, [applicationSession, applicationExpiry, t.authSessionExpiredMessage, beginNavigation, router]);
 
   useEffect(() => {
-    if (!applicationSession) {
+    if (!applicationSession || (applicationExpiry !== null && applicationExpiry <= Date.now())) {
       setApplicationProfileState({ status: 'empty' });
       return;
     }
@@ -215,7 +217,7 @@ export default function Sidebar() {
       profileController?.abort();
       window.removeEventListener(USER_PROFILE_UPDATED_EVENT, loadProfile);
     };
-  }, [applicationSession]);
+  }, [applicationSession, applicationExpiry]);
 
   const applicationProfile =
     applicationProfileState.status === 'loaded' ? applicationProfileState.profile : null;

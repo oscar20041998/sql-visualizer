@@ -4,6 +4,7 @@ import RouteProgressBar from '@/components/ui/RouteProgressBar';
 import LoadingOverlay from '@/components/ui/LoadingOverlay';
 import ApiActivityOverlay from '@/components/ui/ApiActivityOverlay';
 import { trackedFetch } from '@/lib/apiActivity';
+import { getT } from '@/lib/i18n';
 import { DEFAULT_SETTINGS, useAppStore } from '@/lib/store';
 
 /**
@@ -128,7 +129,7 @@ describe('RouteProgressBar', () => {
       request = trackedFetch('/api/test');
     });
     const status = screen.getByRole('status');
-    expect(status).toHaveTextContent('Waiting for API requests');
+    expect(status).toHaveTextContent(getT('en').apiActivityLoading);
     expect(status).toHaveClass(
       'bg-[color:color-mix(in_srgb,var(--background)_85%,transparent)]',
       'backdrop-blur-sm'

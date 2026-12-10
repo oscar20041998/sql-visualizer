@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import ApiActivityOverlay from '@/components/ui/ApiActivityOverlay';
 import WorkspaceLayout from '@/components/WorkspaceLayout';
 import { dismissApiError, getApiActivity, trackedFetch } from '@/lib/apiActivity';
+import { getT } from '@/lib/i18n';
 import { DEFAULT_SETTINGS, useAppStore } from '@/lib/store';
 
 vi.mock('next/navigation', () => ({
@@ -45,7 +46,7 @@ it('keeps the backdrop until every request and response body completes', async (
     response = await trackedFetch('/api/stream');
     second = trackedFetch('/api/other');
   });
-  expect(screen.getByRole('status')).toHaveTextContent('Waiting for API requests');
+  expect(screen.getByRole('status')).toHaveTextContent(getT('en').apiActivityLoading);
   const body = response.text();
   await act(async () => {
     finishSecond(new Response(null, { status: 204 }));

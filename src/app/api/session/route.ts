@@ -22,6 +22,7 @@ import {
   buildSessionCookieValue,
   type SessionKind,
 } from '@/lib/sessionCookie';
+import { isSameOriginMutation } from '@/lib/guestCsrf';
 import { proxyBackendApi } from '@/lib/backendApi';
 import { createLogger } from '@/lib/logging/logger';
 
@@ -94,6 +95,13 @@ async function isValidProviderToken(
 }
 
 export async function POST(request: Request): Promise<Response> {
+  if (!isSameOriginMutation(request)) {
+    return Response.json(
+      { error: 'Request origin could not be verified.', code: 'CSRF_ORIGIN_INVALID' },
+      { status: 403 }
+    );
+  }
+
   let body: Record<string, unknown>;
   try {
     body = (await request.json()) as Record<string, unknown>;
@@ -184,7 +192,14 @@ export async function POST(request: Request): Promise<Response> {
 }
 
 /** Clears the cookie. `HttpOnly` means the browser cannot clear it, so the server must. */
-export function DELETE(): Response {
+export function DELETE(request: Request): Response {
+  if (!isSameOriginMutation(request)) {
+    return Response.json(
+      { error: 'Request origin could not be verified.', code: 'CSRF_ORIGIN_INVALID' },
+      { status: 403 }
+    );
+  }
+
   const headers = new Headers({ 'content-type': 'application/json' });
   headers.append('set-cookie', buildClearedSessionCookieValue());
   return new Response(JSON.stringify({ ok: true }), { status: 200, headers });

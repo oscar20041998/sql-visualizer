@@ -2052,12 +2052,18 @@ const en = {
   guestAccessDialogClose: 'Close',
   // Locked-feature notice (US2). Rendered from local state, so it must read correctly on its own.
   guestAccessLockedReason:
-    'This feature runs an AI model, so it is available to signed-in users only.',
+    'This feature uses account-backed AI capacity and is available to signed-in users only.',
   guestAccessLockedLocalAiNote:
-    'The SQL analysis, relationship graph, complexity metrics, CTE analysis and all exports stay available to you.',
+    'Local SQL tools and exports remain available. Ollama is available only when it runs on this device; cloud and server-run AI require an account.',
   guestAccessLockedSignIn: 'Sign in to unlock',
+  guestRestrictionOpenOptions: 'See access options',
+  guestRestrictionCreateAccount: 'Create a free account',
+  guestRestrictionSignIn: 'Sign in',
+  guestRestrictionContinue: 'Continue exploring',
+  guestRestrictionClose: 'Close access options',
   guestAccessBadge: 'Guest',
-  guestAccessBadgeTitle: 'You are browsing as a guest. AI features are limited.',
+  guestAccessBadgeTitle:
+    'Guest access is active. Account-backed AI is unavailable; on-device Ollama remains available.',
   guestAccessResumeTitle: 'You are still browsing as a guest',
   guestAccessResumeBody: 'Continue where you left off, or sign in to unlock the AI features.',
   guestAccessResumeAction: 'Continue as guest',

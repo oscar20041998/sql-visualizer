@@ -2050,12 +2050,18 @@ const vi = {
   guestAccessDialogClose: 'Đóng',
   // Locked-feature notice (US2).
   guestAccessLockedReason:
-    'Tính năng này cần chạy mô hình AI, nên chỉ dành cho người đã đăng nhập.',
+    'Tính năng này sử dụng tài nguyên AI cần tài khoản và chỉ dành cho người đã đăng nhập.',
   guestAccessLockedLocalAiNote:
-    'Phân tích SQL, đồ thị quan hệ, chỉ số độ phức tạp, phân tích CTE và mọi định dạng export vẫn dùng được.',
+    'Các công cụ SQL cục bộ và chức năng xuất dữ liệu vẫn khả dụng. Ollama chỉ dùng được khi chạy trên thiết bị này; AI trên đám mây và máy chủ cần tài khoản.',
   guestAccessLockedSignIn: 'Đăng nhập để mở khoá',
+  guestRestrictionOpenOptions: 'Xem tùy chọn truy cập',
+  guestRestrictionCreateAccount: 'Tạo tài khoản miễn phí',
+  guestRestrictionSignIn: 'Đăng nhập',
+  guestRestrictionContinue: 'Tiếp tục khám phá',
+  guestRestrictionClose: 'Đóng tùy chọn truy cập',
   guestAccessBadge: 'Khách',
-  guestAccessBadgeTitle: 'Bạn đang xem với tư cách khách. Các tính năng AI bị giới hạn.',
+  guestAccessBadgeTitle:
+    'Đang sử dụng quyền truy cập khách. AI cần tài khoản không khả dụng; Ollama trên thiết bị vẫn dùng được.',
   guestAccessResumeTitle: 'Bạn vẫn đang xem với tư cách khách',
   guestAccessResumeBody: 'Tiếp tục từ chỗ đã dừng, hoặc đăng nhập để mở các tính năng AI.',
   guestAccessResumeAction: 'Tiếp tục với tư cách khách',

@@ -140,7 +140,7 @@ export function refreshApplicationSession(): Promise<ApplicationAuthSession | nu
         cache: 'no-store',
         signal: AbortSignal.timeout(15000),
       },
-      { reportFailure: () => !isApplicationSignOutInProgress() }
+      { reportFailure: false }
     );
     if (!response.ok) throw new Error(`Session refresh failed (${response.status}).`);
     const payload: unknown = await response.json();

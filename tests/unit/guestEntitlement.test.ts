@@ -21,13 +21,19 @@ const capability = (over: Partial<Capability> = {}): Capability => ({
   id: 'test-capability',
   bucket: 'shared-capacity',
   providerSource: 'config',
+  guestStatus: 'AUTH_REQUIRED',
+  authenticatedStatus: 'ALLOWED',
   labelKey: 'guestAccessTestLabel',
   ...over,
 });
 
-const configFor = (provider: AIModelConfig['provider']): AIModelConfig => ({
+const configFor = (
+  provider: AIModelConfig['provider'],
+  ollamaBaseUrl = DEFAULT_AI_CONFIG.baseUrls.ollama
+): AIModelConfig => ({
   ...DEFAULT_AI_CONFIG,
   provider,
+  baseUrls: { ...DEFAULT_AI_CONFIG.baseUrls, ollama: ollamaBaseUrl },
 });
 
 const guest: ServerSession = { kind: 'guest', startedAt: 1 };
@@ -37,19 +43,38 @@ const social: ServerSession = { kind: 'social', startedAt: 1 };
 describe('U1 — non-ai capabilities', () => {
   it('U1 leaves a non-ai capability unlocked whatever provider is selected', () => {
     for (const provider of ['ollama', 'openai', 'anthropic', 'gemini'] as const) {
-      expect(isLockedForGuest(capability({ bucket: 'non-ai' }), configFor(provider))).toBe(false);
+      expect(
+        isLockedForGuest(capability({ bucket: 'non-ai', guestStatus: 'ALLOWED' }), configFor(provider))
+      ).toBe(false);
     }
   });
 });
 
 describe('U4/U7 — which capabilities a guest is refused', () => {
-  it('refuses every config-driven AI feature, even on the DEFAULT local provider', () => {
-    // Regression: ollama is the default provider, so the earlier rule that let a guest use "their
-    // own local model" left nearly every AI feature open. Every provider must now be refused.
-    for (const provider of ['ollama', 'openai', 'anthropic', 'gemini'] as const) {
+  it('uses the explicit guest policy status instead of re-deriving access from capability type', () => {
+    expect(isLockedForGuest(capability({ bucket: 'non-ai', guestStatus: 'AUTH_REQUIRED' }))).toBe(
+      true
+    );
+    expect(isLockedForGuest(capability({ guestStatus: 'ALLOWED' }))).toBe(false);
+  });
+
+  it('refuses config-driven AI when it uses a cloud provider or remote Ollama', () => {
+    for (const provider of ['openai', 'anthropic', 'gemini', 'aiportal'] as const) {
       expect(isLockedForGuest(getCapability('sql-explainer')!, configFor(provider))).toBe(true);
       expect(isLockedForGuest(getCapability('optimize')!, configFor(provider))).toBe(true);
       expect(isLockedForGuest(getCapability('database-assistant')!, configFor(provider))).toBe(true);
+    }
+    expect(
+      isLockedForGuest(
+        getCapability('sql-explainer')!,
+        configFor('ollama', 'https://models.example.com')
+      )
+    ).toBe(true);
+  });
+
+  it('allows config-driven features only when Ollama runs on the visitor device', () => {
+    for (const id of ['sql-explainer', 'optimize', 'database-assistant']) {
+      expect(isLockedForGuest(getCapability(id)!, configFor('ollama'))).toBe(false);
     }
   });
 

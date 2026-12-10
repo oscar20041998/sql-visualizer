@@ -36,13 +36,10 @@ const ALLOWED_VOICES = new Set<string>(SPEECH_VOICES);
 const ALLOWED_GENDERS = new Set<string>(SPEECH_GENDERS);
 
 export async function POST(request: Request) {
-  // Guest access gate (specs/013-guest-access-mode). The speech engine is a server setting the
-  // caller cannot influence, so a guest is refused only when that engine costs the operator
-  // (research.md R4) — a local Piper voice stays open.
-  const usesSharedCapacity = resolveSpeechProvider() === 'openai';
+  // Both Piper and OpenAI execute on the application server, so neither is device-local guest work.
   const refused = requireAiSession(request, {
     route: '/api/ai/speech',
-    alwaysRefuseGuest: usesSharedCapacity,
+    alwaysRefuseGuest: true,
   });
   if (refused) return refused;
 

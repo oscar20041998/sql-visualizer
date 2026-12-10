@@ -1,7 +1,7 @@
 /**
- * Browser localStorage implementation of DatabaseAssistantHistoryStorage.
+ * Browser implementation of DatabaseAssistantHistoryStorage.
  *
- * Persists conversation history using browser localStorage with identity-based partitioning.
+ * Authenticated history uses localStorage; guest history uses tab-scoped sessionStorage.
  * Handles quota errors, corrupted data, and legacy key migration gracefully.
  *
  * Storage key format: `sql-visualizer:database-ai-assistant:chat-history:<identityKey>`
@@ -19,6 +19,7 @@ import {
   DB_ASSISTANT_LEGACY_STORAGE_KEY,
   DB_ASSISTANT_STORAGE_KEY_PREFIX,
 } from '@/lib/ai/databaseAssistant/chatHistoryTypes';
+import { SESSION_IDENTITY_CHANGED_EVENT } from '@/lib/demoAuth';
 import {
   DatabaseAssistantHistoryStorage,
   StorageCorruptError,
@@ -28,18 +29,50 @@ import {
 } from '@/lib/ai/databaseAssistant/chatHistoryStorage';
 
 /**
- * Check if browser has localStorage available and accessible.
+ * Check whether the identity's browser storage is available and accessible.
  * Try a test write to detect blocking (private window, quota, etc.).
  */
-function isStorageAvailable(): boolean {
+function isStorageAvailable(storage: Storage): boolean {
   try {
     const test = '__storage_test__';
-    localStorage.setItem(test, test);
-    localStorage.removeItem(test);
+    storage.setItem(test, test);
+    storage.removeItem(test);
     return true;
-  } catch (e) {
+  } catch {
     return false;
   }
+}
+
+function resolveIdentityStorage(identityKey: string): Storage | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    if (identityKey === 'guest') {
+      window.localStorage.removeItem(buildStorageKey('guest'));
+      return window.sessionStorage;
+    }
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+function clearGuestHistory(): void {
+  if (typeof window === 'undefined') return;
+  const key = buildStorageKey('guest');
+  try {
+    window.localStorage.removeItem(key);
+  } catch {
+    // Continue clearing tab-scoped data if persistent storage is unavailable.
+  }
+  try {
+    window.sessionStorage.removeItem(key);
+  } catch {
+    // Storage may be disabled; the guest marker is still cleared by the caller.
+  }
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener(SESSION_IDENTITY_CHANGED_EVENT, clearGuestHistory);
 }
 
 /**
@@ -155,7 +188,7 @@ function adoptLegacyKeyIfNeeded(identityKey: string): StoredHistory | null {
 }
 
 /**
- * Browser localStorage implementation of DatabaseAssistantHistoryStorage.
+ * Browser storage implementation of DatabaseAssistantHistoryStorage.
  * Singleton instance exported below.
  */
 class LocalStorageImpl implements DatabaseAssistantHistoryStorage {
@@ -171,13 +204,13 @@ class LocalStorageImpl implements DatabaseAssistantHistoryStorage {
       };
     }
 
-    // Check storage availability
-    if (!isStorageAvailable()) {
-      return new StorageUnavailableError('localStorage is not available');
+    const identityStorage = resolveIdentityStorage(identityKey);
+    if (!identityStorage || !isStorageAvailable(identityStorage)) {
+      return new StorageUnavailableError('Browser storage is not available');
     }
 
     // Try to adopt legacy key first (one-time migration)
-    const adopted = adoptLegacyKeyIfNeeded(identityKey);
+    const adopted = identityKey === 'guest' ? null : adoptLegacyKeyIfNeeded(identityKey);
     if (adopted) {
       return adopted;
     }
@@ -185,7 +218,7 @@ class LocalStorageImpl implements DatabaseAssistantHistoryStorage {
     // Read the identity's partition
     const key = buildStorageKey(identityKey);
     try {
-      const raw = localStorage.getItem(key);
+      const raw = identityStorage.getItem(key);
 
       if (!raw || !raw.trim()) {
         // Empty partition; create new
@@ -232,20 +265,20 @@ class LocalStorageImpl implements DatabaseAssistantHistoryStorage {
       return new StorageCorruptError('Payload ownerId is invalid or missing');
     }
 
-    // Check storage availability
-    if (!isStorageAvailable()) {
-      return new StorageUnavailableError('localStorage is not available');
+    const identityStorage = resolveIdentityStorage(identityKey);
+    if (!identityStorage || !isStorageAvailable(identityStorage)) {
+      return new StorageUnavailableError('Browser storage is not available');
     }
 
     const key = buildStorageKey(identityKey);
 
     try {
       const json = JSON.stringify(payload);
-      localStorage.setItem(key, json);
+      identityStorage.setItem(key, json);
       return payload; // Idempotent: return the same payload
     } catch (e) {
       if (e instanceof Error && e.name === 'QuotaExceededError') {
-        return new StorageQuotaExceededError('localStorage quota exceeded');
+        return new StorageQuotaExceededError('Browser storage quota exceeded');
       }
       // SecurityError, NotSupportedError, or other storage errors
       return new StorageUnavailableError(
@@ -262,15 +295,15 @@ class LocalStorageImpl implements DatabaseAssistantHistoryStorage {
       return new StorageCorruptError('Payload ownerId is invalid or missing');
     }
 
-    // Check storage availability
-    if (!isStorageAvailable()) {
-      return new StorageUnavailableError('localStorage is not available');
+    const identityStorage = resolveIdentityStorage(identityKey);
+    if (!identityStorage || !isStorageAvailable(identityStorage)) {
+      return new StorageUnavailableError('Browser storage is not available');
     }
 
     const key = buildStorageKey(identityKey);
 
     try {
-      localStorage.removeItem(key);
+      identityStorage.removeItem(key);
       // Return empty history with same ownerId
       return {
         version: DB_ASSISTANT_HISTORY_VERSION,
@@ -288,7 +321,7 @@ class LocalStorageImpl implements DatabaseAssistantHistoryStorage {
 }
 
 /**
- * Global singleton instance of the browser localStorage implementation.
+ * Global singleton instance of the browser storage implementation.
  * Use this to persist and restore conversation history.
  */
 export const databaseAssistantHistoryStorage = new LocalStorageImpl();

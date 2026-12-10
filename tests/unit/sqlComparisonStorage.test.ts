@@ -8,6 +8,7 @@ import {
 describe('SQL comparison baseline storage', () => {
   beforeEach(() => {
     window.sessionStorage.clear();
+    window.localStorage.clear();
   });
 
   it('preserves exact SQL and capture time in tab session storage', () => {
@@ -24,6 +25,7 @@ describe('SQL comparison baseline storage', () => {
     expect(JSON.parse(window.sessionStorage.getItem(BASELINE_SESSION_STORAGE_KEY) ?? 'null')).toEqual(
       snapshot
     );
+    expect(window.localStorage.getItem(BASELINE_SESSION_STORAGE_KEY)).toBeNull();
   });
 
   it('rehydrates a baseline after the page owner is recreated', () => {
@@ -67,5 +69,19 @@ describe('SQL comparison baseline storage', () => {
     expect(
       captureBaselineSnapshot('SELECT 1;', null, new Date('2026-10-09T12:30:00.000Z'))
     ).toBeNull();
+  });
+
+  it('clears the tab-scoped SQL baseline when the guest session is cleared', async () => {
+    const { clearGuestSession, GUEST_AUTH_STORAGE_KEY } = await import('@/lib/demoAuth');
+    window.localStorage.setItem(
+      GUEST_AUTH_STORAGE_KEY,
+      JSON.stringify({ startedAt: 1, locale: 'en' })
+    );
+    captureBaselineSnapshot('SELECT private_value FROM customer_data;', window.sessionStorage);
+
+    await clearGuestSession();
+
+    expect(window.localStorage.getItem(GUEST_AUTH_STORAGE_KEY)).toBeNull();
+    expect(window.sessionStorage.getItem(BASELINE_SESSION_STORAGE_KEY)).toBeNull();
   });
 });

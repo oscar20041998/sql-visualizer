@@ -3,6 +3,7 @@ import {
   isBaselineSnapshot,
   type BaselineSnapshot,
 } from './sqlComparison';
+import { SESSION_IDENTITY_CHANGED_EVENT } from '@/lib/demoAuth';
 
 export const BASELINE_SESSION_STORAGE_KEY = 'sql-visualizer:sql-comparison:baseline:v1';
 
@@ -22,6 +23,15 @@ function removeStoredBaseline(storage: Storage): void {
   } catch {
     // A corrupt or unavailable storage entry must not prevent the editor from loading.
   }
+}
+
+function clearBaselineOnIdentityChange(): void {
+  const storage = resolveSessionStorage();
+  if (storage) removeStoredBaseline(storage);
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener(SESSION_IDENTITY_CHANGED_EVENT, clearBaselineOnIdentityChange);
 }
 
 export function readBaselineSnapshot(storage?: Storage | null): BaselineSnapshot | null {

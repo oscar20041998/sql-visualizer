@@ -1,6 +1,6 @@
 'use client';
 
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { GoogleOAuthProvider } from '@react-oauth/google';
@@ -40,6 +40,12 @@ export default function SignInPanel() {
   // Guest access (specs/013-guest-access-mode): the link opens a disclosure, and only confirming it
   // starts a session — so dismissing must leave the visitor signed out with no partial state.
   const [guestDialogOpen, setGuestDialogOpen] = useState(false);
+
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('mode') === 'register') {
+      setMode('register');
+    }
+  }, []);
 
   const confirmGuestAccess = () => {
     setGuestDialogOpen(false);

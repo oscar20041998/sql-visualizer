@@ -1055,6 +1055,82 @@ describe('DatabaseAssistantHistoryStorage - Clear scenarios', () => {
     });
   });
 
+  describe('Guest history remains tab-scoped', () => {
+    it('saves guest history only to sessionStorage', () => {
+      localStorage.clear();
+      sessionStorage.clear();
+      const guestHistory: StoredHistory = {
+        version: 1,
+        ownerId: 'guest',
+        activeConversationId: null,
+        conversations: [],
+      };
+      const key = 'sql-visualizer:database-ai-assistant:chat-history:guest';
+
+      expect(storage.save(guestHistory)).toEqual(guestHistory);
+      expect(localStorage.getItem(key)).toBeNull();
+      expect(sessionStorage.getItem(key)).toBe(JSON.stringify(guestHistory));
+      expect(storage.load('guest')).toEqual(guestHistory);
+    });
+
+    it('removes a previously persisted guest partition instead of rehydrating it', () => {
+      localStorage.clear();
+      sessionStorage.clear();
+      const key = 'sql-visualizer:database-ai-assistant:chat-history:guest';
+      localStorage.setItem(
+        key,
+        JSON.stringify({
+          version: 1,
+          ownerId: 'guest',
+          activeConversationId: 'old-conversation',
+          conversations: [
+            {
+              id: 'old-conversation',
+              ownerId: 'guest',
+              title: 'Old guest work',
+              titleIsCustom: false,
+              version: 1,
+              messages: [
+                { id: 'old-message', role: 'user', content: 'SELECT private_value;', createdAt: 1 },
+              ],
+              createdAt: 1,
+              lastUsedAt: 1,
+            },
+          ],
+        })
+      );
+
+      const loaded = storage.load('guest') as StoredHistory;
+
+      expect(loaded.conversations).toEqual([]);
+      expect(localStorage.getItem(key)).toBeNull();
+      expect(sessionStorage.getItem(key)).toBeNull();
+    });
+
+    it('clears tab-scoped guest history when the guest session is cleared', async () => {
+      const { clearGuestSession, GUEST_AUTH_STORAGE_KEY } = await import('@/lib/demoAuth');
+      const key = 'sql-visualizer:database-ai-assistant:chat-history:guest';
+      localStorage.setItem(
+        GUEST_AUTH_STORAGE_KEY,
+        JSON.stringify({ startedAt: 1, locale: 'en' })
+      );
+      sessionStorage.setItem(
+        key,
+        JSON.stringify({
+          version: 1,
+          ownerId: 'guest',
+          activeConversationId: null,
+          conversations: [],
+        })
+      );
+
+      await clearGuestSession();
+
+      expect(localStorage.getItem(GUEST_AUTH_STORAGE_KEY)).toBeNull();
+      expect(sessionStorage.getItem(key)).toBeNull();
+    });
+  });
+
   describe('U-ST-026: Type validation - valid conversation must have all required fields', () => {
     it('should drop conversation without required fields', () => {
       const history: StoredHistory = {

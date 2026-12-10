@@ -30,11 +30,17 @@ export type CapabilityProviderSource =
   /** No model involved at all. */
   | 'none';
 
+export type FeatureAccessStatus = 'ALLOWED' | 'LIMITED' | 'AUTH_REQUIRED' | 'DENIED';
+
 export interface Capability {
   /** Stable key, e.g. 'docs-consultant'. */
   id: string;
   bucket: CapabilityBucket;
   providerSource: CapabilityProviderSource;
+  guestStatus: FeatureAccessStatus;
+  authenticatedStatus: FeatureAccessStatus;
+  guestLimit?: number;
+  allowGuestLocalInference?: boolean;
   /** i18n key for the user-facing name, so every locale shows the same product vocabulary. */
   labelKey: string;
 }
@@ -52,60 +58,105 @@ export const CAPABILITIES: Record<string, Capability> = {
     id: 'sql-explainer',
     bucket: 'shared-capacity',
     providerSource: 'config',
+    guestStatus: 'AUTH_REQUIRED',
+    authenticatedStatus: 'ALLOWED',
+    allowGuestLocalInference: true,
     labelKey: 'aiExplainerTitle',
   },
   optimize: {
     id: 'optimize',
     bucket: 'shared-capacity',
     providerSource: 'config',
+    guestStatus: 'AUTH_REQUIRED',
+    authenticatedStatus: 'ALLOWED',
+    allowGuestLocalInference: true,
     labelKey: 'analyzeOptimizeTitle',
   },
   'cte-batch': {
     id: 'cte-batch',
     bucket: 'shared-capacity',
     providerSource: 'config',
+    guestStatus: 'AUTH_REQUIRED',
+    authenticatedStatus: 'ALLOWED',
+    allowGuestLocalInference: true,
     labelKey: 'cteTitle',
   },
   'semantic-analysis': {
     id: 'semantic-analysis',
     bucket: 'shared-capacity',
     providerSource: 'config',
+    guestStatus: 'AUTH_REQUIRED',
+    authenticatedStatus: 'ALLOWED',
+    allowGuestLocalInference: true,
     labelKey: 'optimizationResultsTitle',
   },
   'proposal-repair': {
     id: 'proposal-repair',
     bucket: 'shared-capacity',
     providerSource: 'config',
+    guestStatus: 'AUTH_REQUIRED',
+    authenticatedStatus: 'ALLOWED',
+    allowGuestLocalInference: true,
     labelKey: 'optimizationResultsTitle',
   },
   'requirement-generation': {
     id: 'requirement-generation',
     bucket: 'shared-capacity',
     providerSource: 'config',
+    guestStatus: 'AUTH_REQUIRED',
+    authenticatedStatus: 'ALLOWED',
+    allowGuestLocalInference: true,
     labelKey: 'smartEditorRequirementLabel',
   },
   'follow-up-chat': {
     id: 'follow-up-chat',
     bucket: 'shared-capacity',
     providerSource: 'config',
+    guestStatus: 'AUTH_REQUIRED',
+    authenticatedStatus: 'ALLOWED',
+    allowGuestLocalInference: true,
     labelKey: 'aiChatTitle',
   },
   'database-assistant': {
     id: 'database-assistant',
     bucket: 'shared-capacity',
     providerSource: 'config',
+    guestStatus: 'AUTH_REQUIRED',
+    authenticatedStatus: 'ALLOWED',
+    allowGuestLocalInference: true,
     labelKey: 'navDatabaseAssistant',
+  },
+  'ai-generation': {
+    id: 'ai-generation',
+    bucket: 'shared-capacity',
+    providerSource: 'config',
+    guestStatus: 'AUTH_REQUIRED',
+    authenticatedStatus: 'ALLOWED',
+    allowGuestLocalInference: true,
+    labelKey: 'aiExplainerTitle',
+  },
+  'ai-embedding': {
+    id: 'ai-embedding',
+    bucket: 'shared-capacity',
+    providerSource: 'config',
+    guestStatus: 'AUTH_REQUIRED',
+    authenticatedStatus: 'ALLOWED',
+    labelKey: 'queryHistoryTitle',
   },
   'database-rag': {
     id: 'database-rag',
     bucket: 'local-ai',
     providerSource: 'hardwired-local',
+    guestStatus: 'ALLOWED',
+    authenticatedStatus: 'ALLOWED',
     labelKey: 'navDatabaseAssistant',
   },
   'query-history-embeddings': {
     id: 'query-history-embeddings',
     bucket: 'shared-capacity',
     providerSource: 'config',
+    guestStatus: 'AUTH_REQUIRED',
+    authenticatedStatus: 'ALLOWED',
     labelKey: 'queryHistoryTitle',
   },
   // Retrieval is hard-wired to the operator's OpenAI embedding key and the caller cannot redirect
@@ -114,6 +165,8 @@ export const CAPABILITIES: Record<string, Capability> = {
     id: 'docs-consultant',
     bucket: 'shared-capacity',
     providerSource: 'hardwired-cloud',
+    guestStatus: 'AUTH_REQUIRED',
+    authenticatedStatus: 'ALLOWED',
     labelKey: 'docsConsultantTitle',
   },
   // Format-error explain/fix is pinned to a local model in the editor, so it stays open.
@@ -121,19 +174,123 @@ export const CAPABILITIES: Record<string, Capability> = {
     id: 'format-error-ai',
     bucket: 'local-ai',
     providerSource: 'hardwired-local',
+    guestStatus: 'ALLOWED',
+    authenticatedStatus: 'ALLOWED',
     labelKey: 'formatErrorPanelTitle',
   },
   speech: {
     id: 'speech',
     bucket: 'shared-capacity',
     providerSource: 'server-env',
+    guestStatus: 'AUTH_REQUIRED',
+    authenticatedStatus: 'ALLOWED',
     labelKey: 'aiExplainerSpeak',
   },
   'local-index': {
     id: 'local-index',
     bucket: 'non-ai',
     providerSource: 'none',
+    guestStatus: 'ALLOWED',
+    authenticatedStatus: 'ALLOWED',
     labelKey: 'navDatabaseAssistant',
+  },
+  'sql-before-after': {
+    id: 'sql-before-after',
+    bucket: 'non-ai',
+    providerSource: 'none',
+    guestStatus: 'LIMITED',
+    authenticatedStatus: 'ALLOWED',
+    guestLimit: 3,
+    labelKey: 'comparisonTitle',
+  },
+  'sql-editor': {
+    id: 'sql-editor',
+    bucket: 'non-ai',
+    providerSource: 'none',
+    guestStatus: 'ALLOWED',
+    authenticatedStatus: 'ALLOWED',
+    labelKey: 'queryInputTitle',
+  },
+  'sql-formatting': {
+    id: 'sql-formatting',
+    bucket: 'non-ai',
+    providerSource: 'none',
+    guestStatus: 'ALLOWED',
+    authenticatedStatus: 'ALLOWED',
+    labelKey: 'formatSqlButton',
+  },
+  'sql-validation': {
+    id: 'sql-validation',
+    bucket: 'non-ai',
+    providerSource: 'none',
+    guestStatus: 'ALLOWED',
+    authenticatedStatus: 'ALLOWED',
+    labelKey: 'queryInputTitle',
+  },
+  'sql-analysis': {
+    id: 'sql-analysis',
+    bucket: 'non-ai',
+    providerSource: 'none',
+    guestStatus: 'ALLOWED',
+    authenticatedStatus: 'ALLOWED',
+    labelKey: 'analysisHealthTitle',
+  },
+  'relationship-visualization': {
+    id: 'relationship-visualization',
+    bucket: 'non-ai',
+    providerSource: 'none',
+    guestStatus: 'ALLOWED',
+    authenticatedStatus: 'ALLOWED',
+    labelKey: 'graphTitle',
+  },
+  'cte-analysis': {
+    id: 'cte-analysis',
+    bucket: 'non-ai',
+    providerSource: 'none',
+    guestStatus: 'ALLOWED',
+    authenticatedStatus: 'ALLOWED',
+    labelKey: 'cteTitle',
+  },
+  'complexity-metrics': {
+    id: 'complexity-metrics',
+    bucket: 'non-ai',
+    providerSource: 'none',
+    guestStatus: 'ALLOWED',
+    authenticatedStatus: 'ALLOWED',
+    labelKey: 'metricsTitle',
+  },
+  'lifecycle-visualization': {
+    id: 'lifecycle-visualization',
+    bucket: 'non-ai',
+    providerSource: 'none',
+    guestStatus: 'ALLOWED',
+    authenticatedStatus: 'ALLOWED',
+    labelKey: 'lifecycleTitle',
+  },
+  'schema-visualization': {
+    id: 'schema-visualization',
+    bucket: 'non-ai',
+    providerSource: 'none',
+    guestStatus: 'ALLOWED',
+    authenticatedStatus: 'ALLOWED',
+    labelKey: 'objectSchema',
+  },
+  'local-export': {
+    id: 'local-export',
+    bucket: 'non-ai',
+    providerSource: 'none',
+    guestStatus: 'ALLOWED',
+    authenticatedStatus: 'ALLOWED',
+    labelKey: 'guidelineToolsExportTitle',
+  },
+  'sql-to-code': {
+    id: 'sql-to-code',
+    bucket: 'non-ai',
+    providerSource: 'none',
+    guestStatus: 'LIMITED',
+    authenticatedStatus: 'ALLOWED',
+    guestLimit: 3,
+    labelKey: 'tabCodeGenerator',
   },
 };
 
@@ -142,45 +299,63 @@ export function getCapability(id: string): Capability | undefined {
   return CAPABILITIES[id];
 }
 
+/** Resolve access only after the caller has classified identity from its trusted session. */
+export function resolveFeatureAccess(
+  id: string,
+  identityKind: 'guest' | 'authenticated',
+  aiConfig?: { provider: AIProvider; baseUrls?: Partial<Record<AIProvider, string>> }
+): FeatureAccessStatus {
+  const capability = getCapability(id);
+  if (!capability) return 'DENIED';
+  return resolveCapabilityStatus(capability, identityKind, aiConfig);
+}
+
+function resolveCapabilityStatus(
+  capability: Capability,
+  identityKind: 'guest' | 'authenticated',
+  aiConfig?: { provider: AIProvider; baseUrls?: Partial<Record<AIProvider, string>> }
+): FeatureAccessStatus {
+  if (identityKind === 'authenticated') return capability.authenticatedStatus;
+  if (
+    capability.allowGuestLocalInference &&
+    aiConfig?.provider === 'ollama' &&
+    isVisitorDeviceUrl(aiConfig.baseUrls?.ollama)
+  ) {
+    return 'ALLOWED';
+  }
+  return capability.guestStatus;
+}
+
+function isVisitorDeviceUrl(baseUrl: string | undefined): boolean {
+  if (!baseUrl) return false;
+
+  try {
+    const url = new URL(baseUrl);
+    return (
+      (url.protocol === 'http:' || url.protocol === 'https:') &&
+      !url.username &&
+      !url.password &&
+      ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname.toLowerCase())
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** The provider that means "the guest's own machine" — the only non-shared chat target. */
 export const LOCAL_PROVIDER: AIProvider = 'ollama';
 
 /**
- * Whether a guest is refused this capability.
+ * Whether the guest must be refused immediately. Limited capabilities remain available until their
+ * authoritative usage allowance is exhausted.
  *
- * A guest is refused every model-backed feature EXCEPT the ones hard-wired to run locally:
- * `hardwired-local` (format-error explain/fix) and `none` (the local vector index). Those cost the
- * operator nothing regardless of the selected provider, so allowing them is free.
- *
- * Note this deliberately ignores `aiConfig.provider`. An earlier rule let a guest use a local model
- * of their own, but `ollama` is the DEFAULT provider, so that rule left almost every AI feature open
- * to a brand-new guest and locked almost none — it looked like a restriction while changing little.
-/**
- * The shared predicate. A guest is refused every model-backed capability; only the hard-wired local
- * paths and the no-model paths stay open.
- *
- * `aiConfig` is accepted and ignored (research.md R9). It was once read to allow a guest's own
- * Ollama, but `ollama` is the default provider, so that exception left nearly every AI feature open
- * to a brand-new guest while appearing to restrict them. The parameter is kept so call sites stay
- * stable and the rule can be revised without touching them.
+ * `aiConfig` remains accepted to keep existing call sites stable; policy is explicit in the
+ * capability catalog.
  */
 export function isLockedForGuest(
   capability: Capability,
-  _aiConfig?: { provider: AIProvider }
+  aiConfig?: { provider: AIProvider; baseUrls?: Partial<Record<AIProvider, string>> }
 ): boolean {
-  // Nothing model-shaped: a guest gets it whatever provider is selected.
-  if (capability.bucket === 'non-ai') return false;
-  // Runs on the guest's own machine, so no shared capacity is at stake.
-  if (capability.bucket === 'local-ai') return false;
-  // Hard-wired local: the target is the guest's machine no matter what is configured.
-  if (capability.providerSource === 'hardwired-local') return false;
-  // No model at all (e.g. the local vector index).
-  if (capability.providerSource === 'none') return false;
-  // Hard-wired to the operator's credential.
-  if (capability.providerSource === 'hardwired-cloud') return true;
-  // The speech engine is a server setting the caller cannot influence, so the owning route decides.
-  if (capability.providerSource === 'server-env') return false;
-
-  // providerSource === 'config': every remaining AI feature needs an account.
-  return true;
+  const status = resolveCapabilityStatus(capability, 'guest', aiConfig);
+  return status === 'AUTH_REQUIRED' || status === 'DENIED';
 }

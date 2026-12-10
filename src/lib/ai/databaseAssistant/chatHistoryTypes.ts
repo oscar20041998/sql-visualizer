@@ -2,8 +2,8 @@
  * Persisted shapes for Database AI Assistant conversation history.
  * Authority for all stored and in-memory conversation state.
  *
- * Storage location: browser localStorage under
- * `sql-visualizer:database-ai-assistant:chat-history:<identityKey>`
+ * Storage location: authenticated history uses localStorage; guest history uses sessionStorage.
+ * Both use `sql-visualizer:database-ai-assistant:chat-history:<identityKey>`.
  *
  * Design notes (research.md):
  * - No `recencyGroup`, `messageCount`, `preview`, or `archived` fields (all derivable)

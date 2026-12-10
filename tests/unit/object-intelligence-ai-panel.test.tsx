@@ -116,7 +116,9 @@ it('clears consent on sign-out and never persists it with settings', async () =>
   await screen.findByText('AI explanation');
   expect(useAppStore.getState().objectAiConsent?.provider).toBe('openai');
   expect(window.localStorage.getItem('sqlvisualizer-store')).not.toContain('objectAiConsent');
-  act(() => clearDemoAuthenticated());
+  await act(async () => {
+    await clearDemoAuthenticated();
+  });
   expect(useAppStore.getState().objectAiConsent).toBeNull();
 }, 60000);
 

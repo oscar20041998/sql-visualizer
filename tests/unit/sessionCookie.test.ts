@@ -221,7 +221,7 @@ describe('session cookie — server-issued and signed (specs/013 US3)', () => {
       return POST(
         new Request('http://localhost/api/session', {
           method: 'POST',
-          headers: { 'content-type': 'application/json' },
+          headers: { 'content-type': 'application/json', origin: 'http://localhost' },
           body: JSON.stringify(body),
         })
       );
@@ -235,6 +235,33 @@ describe('session cookie — server-issued and signed (specs/013 US3)', () => {
       expect(response.status).toBe(200);
       expect(setCookieOf(response)).toContain('HttpOnly');
       expect(setCookieOf(response)).toContain('sqlv_session=');
+    });
+
+    it('rejects invalid origin evidence before changing cookie-authenticated state', async () => {
+      const { POST, DELETE } = await import('@/app/api/session/route');
+      const invalidOrigin = 'https://attacker.example';
+      const postResponse = await POST(
+        new Request('http://localhost/api/session', {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            origin: invalidOrigin,
+            cookie: 'sqlv_session=existing',
+          },
+          body: JSON.stringify({ kind: 'guest' }),
+        })
+      );
+      const deleteResponse = DELETE(
+        new Request('http://localhost/api/session', {
+          method: 'DELETE',
+          headers: { origin: invalidOrigin, cookie: 'sqlv_session=existing' },
+        })
+      );
+
+      expect(postResponse.status).toBe(403);
+      expect(setCookieOf(postResponse)).toBeNull();
+      expect(deleteResponse.status).toBe(403);
+      expect(setCookieOf(deleteResponse)).toBeNull();
     });
 
     it('refuses a wrong demo password and sets no cookie', async () => {
@@ -358,14 +385,25 @@ describe('session cookie — server-issued and signed (specs/013 US3)', () => {
     it('rejects a malformed body without a 500', async () => {
       const { POST } = await import('@/app/api/session/route');
       const response = await POST(
-        new Request('http://localhost/api/session', { method: 'POST', body: 'not json' })
+        new Request('http://localhost/api/session', {
+          method: 'POST',
+          headers: { origin: 'http://localhost' },
+          body: 'not json',
+        })
       );
       expect(response.status).toBe(400);
     });
 
     it('clears the cookie on DELETE', async () => {
       const { DELETE } = await import('@/app/api/session/route');
-      const cookie = setCookieOf(DELETE());
+      const cookie = setCookieOf(
+        DELETE(
+          new Request('http://localhost/api/session', {
+            method: 'DELETE',
+            headers: { origin: 'http://localhost', cookie: 'sqlv_session=existing' },
+          })
+        )
+      );
       expect(cookie).toContain('HttpOnly');
       expect(cookie).toContain('Max-Age=0');
     });

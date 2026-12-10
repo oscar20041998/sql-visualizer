@@ -1238,10 +1238,8 @@ function assertGuestEntitled(config: AIModelConfig, capabilityId: string): void 
   if (typeof window === 'undefined') return; // Server-side: the route guard already refused.
   if (!isGuestSession()) return;
   const capability = getCapability(capabilityId);
-  // An unknown id must not silently allow a request; treat it as shared so the server still decides.
-  if (!capability) return;
-  // No early exit for a local provider: ollama is the default, so allowing it would leave nearly
-  // every AI feature open to a guest (see isLockedForGuest).
+  // An unknown capability must not silently bypass the guest check.
+  if (!capability) throw new GuestNotEntitledError();
   if (isLockedForGuest(capability, config)) {
     throw new GuestNotEntitledError();
   }

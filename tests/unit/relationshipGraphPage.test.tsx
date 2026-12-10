@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { toBlob } from 'html-to-image';
 import GraphVisualizerContent from '@/app/relationship-graph-visualizer/components/GraphVisualizerContent';
 import JoinAnalysisPanel, {
   type JoinAnalysisItem,
@@ -8,12 +9,26 @@ import { DEFAULT_SETTINGS, useAppStore } from '@/lib/store';
 import { getT } from '@/lib/i18n';
 import type { AnalysisResult, JoinEdge, TableNode } from '@/lib/sql/sqlAnalyzer';
 
-vi.mock('next/dynamic', () => ({
-  default: () =>
-    function MockCanvas() {
-      return <div data-testid="flow-canvas" />;
-    },
-}));
+vi.mock('next/dynamic', async () => {
+  const React = await import('react');
+  return {
+    default: () =>
+      React.forwardRef(function MockCanvas(_props, ref) {
+        React.useImperativeHandle(ref, () => ({
+          getNodes: () => [],
+          getEdges: () => [],
+          getImageViewport: () => ({
+            element: document.querySelector<HTMLElement>('.react-flow__viewport'),
+            zoom: 1,
+          }),
+          fitView: () => {},
+          relayout: () => {},
+        }));
+        return <div data-testid="flow-canvas" />;
+      }),
+  };
+});
+vi.mock('html-to-image', () => ({ toBlob: vi.fn() }));
 
 function source(id: string, sourceType: TableNode['sourceType']): TableNode {
   return { id, name: id, columns: ['id'], sourceType };
@@ -356,8 +371,11 @@ describe('empty and single-source states (019 A22, A23)', () => {
 describe('image export from the visible map (019 A20, A21)', () => {
   function installSurface(): HTMLDivElement {
     const surface = document.createElement('div');
-    surface.className = 'react-flow__renderer';
-    surface.innerHTML = '<svg><rect width="10" height="10" /></svg>';
+    surface.className = 'react-flow__viewport';
+    const node = document.createElement('div');
+    node.className = 'react-flow__node';
+    node.getBoundingClientRect = () => new DOMRect(0, 0, 10, 10);
+    surface.appendChild(node);
     document.body.appendChild(surface);
     return surface;
   }
@@ -370,10 +388,12 @@ describe('image export from the visible map (019 A20, A21)', () => {
     });
   });
 
-  it('A20: saving the image stamps the visible ids and the active dark background', async () => {
+  it('A20: saving the visible map downloads a PNG using the active dark theme', async () => {
     const t = getT('en');
     const surface = installSurface();
     const blobs: Blob[] = [];
+    const png = new Blob(['png'], { type: 'image/png' });
+    vi.mocked(toBlob).mockResolvedValue(png);
     const originalCreate = URL.createObjectURL;
     const originalRevoke = URL.revokeObjectURL;
     URL.createObjectURL = ((blob: Blob) => {
@@ -389,11 +409,13 @@ describe('image export from the visible map (019 A20, A21)', () => {
       render(<GraphVisualizerContent />);
       fireEvent.click(screen.getByRole('button', { name: t.graphDownloadImage }));
 
-      expect(anchorClick).toHaveBeenCalledTimes(1);
-      expect(blobs).toHaveLength(1);
-      const markup = await blobs[0].text();
-      expect(markup).toContain('data-visible-ids="cte_src,orders"');
-      expect(markup).toContain('#1a1f2e');
+      await waitFor(() => expect(anchorClick).toHaveBeenCalledTimes(1));
+      expect(blobs).toEqual([png]);
+      expect(blobs[0].type).toBe('image/png');
+      expect(toBlob).toHaveBeenCalledWith(
+        surface,
+        expect.objectContaining({ backgroundColor: '#0f172a' })
+      );
       expect(screen.queryByText(t.graphImageExportFailed)).not.toBeInTheDocument();
     } finally {
       anchorClick.mockRestore();

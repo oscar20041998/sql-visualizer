@@ -1,9 +1,10 @@
 'use client';
 
-import React from 'react';
+import React, { useCallback, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { LockKeyhole, ArrowRight } from 'lucide-react';
+import { LockKeyhole } from 'lucide-react';
 import type { Translations } from '@/lib/i18n';
+import GuestRestrictionDialog from '@/components/guest/GuestRestrictionDialog';
 
 interface LockedFeatureNoticeProps {
   t: Translations;
@@ -25,10 +26,14 @@ export default function LockedFeatureNotice({
   className = '',
 }: LockedFeatureNoticeProps) {
   const router = useRouter();
+  const [dialogOpen, setDialogOpen] = useState(false);
+
+  const closeDialog = useCallback(() => setDialogOpen(false), []);
 
   return (
     <div
       role="note"
+      aria-hidden={dialogOpen}
       className={`rounded-xl border border-dashed border-border bg-muted/30 p-5 text-center ${className}`}
     >
       <div className="mx-auto flex w-9 h-9 items-center justify-center rounded-lg bg-primary/10">
@@ -45,12 +50,31 @@ export default function LockedFeatureNotice({
 
       <button
         type="button"
-        onClick={() => router.push('/login')}
+        onClick={() => setDialogOpen(true)}
         className="mt-4 inline-flex items-center gap-1.5 rounded-md bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
       >
-        {t.guestAccessLockedSignIn}
-        <ArrowRight size={13} aria-hidden="true" />
+        {t.guestRestrictionOpenOptions}
       </button>
+
+      {dialogOpen && (
+        <GuestRestrictionDialog
+          t={t}
+          featureName={featureName}
+          onCreateAccount={() => {
+            closeDialog();
+            router.push('/login?mode=register');
+          }}
+          onSignIn={() => {
+            closeDialog();
+            router.push('/login');
+          }}
+          onContinue={() => {
+            closeDialog();
+            router.replace('/query-input');
+          }}
+          onClose={closeDialog}
+        />
+      )}
     </div>
   );
 }
